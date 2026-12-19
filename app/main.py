@@ -19,7 +19,6 @@ Key Features:
 """
 
 import asyncio
-import contextlib
 import hashlib
 import json
 import logging
@@ -35,6 +34,7 @@ from app.collector.kasa_compat import verify_still_needed
 from app.collector.poller import Poller
 from app.core.config import REQUIRED_ENV_VARS, Config, describe_settings
 from app.core.logging_config import configure_logging
+from app.health import liveness
 
 logger = logging.getLogger("KasaCollector")
 
@@ -543,10 +543,14 @@ async def main() -> None:
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        # add_signal_handler is unavailable on some platforms (e.g. Windows)
-        with contextlib.suppress(NotImplementedError):
+        try:
             loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:  # some platforms (e.g. Windows)
+            logger.warning("No graceful shutdown on %s on this platform", sig.name)
 
+    # The last run's liveness file must not answer the health check for this one.
+    liveness.forget()
+    liveness_task = asyncio.create_task(liveness.keep_publishing())
     try:
         await collector.start()
         # Block until a shutdown signal arrives.
@@ -555,6 +559,7 @@ async def main() -> None:
         pass  # fall through to graceful shutdown
     finally:
         logger.info("Received shutdown signal. Shutting down gracefully...")
+        liveness_task.cancel()
         await collector.shutdown()
 
 

@@ -48,19 +48,21 @@ name: kasa-collector
 # Compose NEVER builds. Images are built outside it (`make dev-deploy`, `make release`,
 # `make harness-build`, `make test-e2e`) and referenced here by an IMMUTABLE tag — the
 # real collector runs `:sha-<commit>` (dev) or `:<version>` (prod), never `:dev`/`:latest`;
-# the hardware-free stacks run bare local verification images (`*:test`).
+# the hardware-free stacks run bare local verification images on this checkout's own tag
+# (`TEST_TAG`, which make exports: start those stacks through make).
 #
 # Real `.env.dev` / `.env.prod` are gitignored (TAG/REGISTRY/ports/secrets);
 # `.env.example` is the committed template and `.env.demo` ships public defaults.
 
 # Every deployed service logs through this one block: the daemon's json-file driver keeps at
 # most 5 files of 10 MB per container, so a service logging a traceback per poll cannot fill
-# the node's disk. A host whose daemon logs elsewhere sets LOG_DRIVER in its env file.
+# the node's disk. The values are literal: another driver refuses
+# `max-size`, and the container then does not start.
 x-logging: &logging
-  driver: ${LOG_DRIVER:-json-file}
+  driver: json-file
   options:
-    max-size: "${LOG_MAX_SIZE:-10m}"
-    max-file: "${LOG_MAX_FILE:-5}"
+    max-size: "10m"
+    max-file: "5"
 
 # What the dev and demo InfluxDB + Grafana pairs share; each service adds its profile,
 # names, volumes and network. oom_score_adj -500: the stacks rank last for the OOM killer.
@@ -118,12 +120,7 @@ services:
         required: false
     network_mode: host
     restart: always
-    healthcheck:
-      test: ["CMD", "python3", "-m", "app.health.check"]
-      interval: 30s
-      timeout: 10s
-      start_period: 30s
-      retries: 3
+    # The healthcheck is the image's own HEALTHCHECK, so any pinned TAG runs the check it ships.
     volumes:
       # A named volume by default: it starts out owned by the image's collector user. A host
       # path in OUTPUT_DIR must already exist, writable by uid 1000 (Docker creates a
@@ -226,7 +223,7 @@ services:
     profiles: [demo, e2e]
     oom_score_adj: -500
     logging: *logging
-    image: kasa-collector-fake:test
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: plug
       KASA_FAKE_MODEL: HS110(US)
@@ -239,7 +236,7 @@ services:
     profiles: [demo, e2e]
     oom_score_adj: -500
     logging: *logging
-    image: kasa-collector-fake:test
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: plug
       KASA_FAKE_MODEL: KP115(US)
@@ -254,7 +251,7 @@ services:
     profiles: [demo, e2e]
     oom_score_adj: -500
     logging: *logging
-    image: kasa-collector-fake:test
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: plug_noemeter
       KASA_FAKE_MODEL: HS103(US)
@@ -266,7 +263,7 @@ services:
     profiles: [demo, e2e]
     oom_score_adj: -500
     logging: *logging
-    image: kasa-collector-fake:test
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: strip
       KASA_FAKE_MODEL: HS300(US)
@@ -281,7 +278,8 @@ services:
   kasa_fake_legacy:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-fake:test
+    logging: *logging
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: plug
       KASA_FAKE_MODEL: HS110(EU)
@@ -296,7 +294,8 @@ services:
   kasa_fake_twin_strip:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-fake:test
+    logging: *logging
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: strip
       KASA_FAKE_MODEL: HS300(US)
@@ -313,8 +312,9 @@ services:
   kasa_fake_p316m:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-fake:test
-    command: ["python3", "/fake_smart.py"]
+    logging: *logging
+    image: kasa-collector-fake:${TEST_TAG}
+    command: ["python3", "-m", "harness.fake_smart"]
     environment:
       KASA_FAKE_ALIAS: Fake P316M Strip
       KASA_FAKE_MODEL: P316M(US)
@@ -330,8 +330,9 @@ services:
   kasa_fake_klap_hs300:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-fake:test
-    command: ["python3", "/fake_smart.py"]
+    logging: *logging
+    image: kasa-collector-fake:${TEST_TAG}
+    command: ["python3", "-m", "harness.fake_smart"]
     environment:
       KASA_FAKE_PROTOCOL: iot
       KASA_FAKE_KIND: strip
@@ -349,7 +350,8 @@ services:
   kasa_fake_deaf:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-fake:test
+    logging: *logging
+    image: kasa-collector-fake:${TEST_TAG}
     environment:
       KASA_FAKE_KIND: plug
       KASA_FAKE_MODEL: KP115(US)
@@ -401,6 +403,7 @@ services:
   kasa_e2e_influxdb:
     profiles: [e2e]
     oom_score_adj: 500
+    logging: *logging
     image: influxdb:2.7
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
@@ -427,6 +430,7 @@ services:
   kasa_test_influxdb:
     profiles: [test]
     oom_score_adj: 500
+    logging: *logging
     image: influxdb:2.7
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
@@ -445,11 +449,12 @@ services:
       retries: 30
 
   # The runtime stage built from current source by `make test-e2e`, under the BARE
-  # verification name: never pushed, so the test needs no registry (`<repo>-e2e:test`).
+  # verification name: never pushed, so the test needs no registry (`<repo>-e2e:${TEST_TAG}`).
   kasa-collector-e2e:
     profiles: [e2e]
     oom_score_adj: 500
-    image: kasa-collector-e2e:test
+    logging: *logging
+    image: kasa-collector-e2e:${TEST_TAG}
     environment:
       # DISCOVERY, not explicit hosts. A Docker bridge is a Linux bridge and floods
       # broadcast, so 255.255.255.255 reaches every emulator on it -- verified. The

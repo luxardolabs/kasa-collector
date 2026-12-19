@@ -177,7 +177,7 @@ def emeter_fields(realtime: Mapping[str, Any], legacy_units: bool) -> dict[str, 
         try:
             value = status[field]
         except KeyError, TypeError:  # absent, or a null legacy value to convert
-            continue
+            value = None
         if value is not None and _storable(value):
             # Read through the base type, so a subclass's own __round__ never runs.
             out[field] = (

@@ -23,12 +23,13 @@ Device kinds:
     plug_noemeter  — smart plug WITHOUT energy monitoring (e.g. HS103)
     strip          — multi-outlet power strip, per-outlet emeter (e.g. HS300)
 
-Pure stdlib — no dependencies. Not part of the app package; test tooling only.
+Standard library only (the logging module it shares with the collector included). Not part of the app package; test tooling only.
 """
 
 import asyncio
 import contextlib
 import json
+import logging
 import math
 import os
 import random
@@ -36,6 +37,11 @@ import socket
 import struct
 import time
 from typing import Any
+
+from app.core.logging_config import configure_logging
+from harness.liveness import keep_alive
+
+logger = logging.getLogger("fake-kasa")
 
 KEY0 = 0xAB
 PORT = 9999
@@ -305,7 +311,7 @@ async def main() -> None:
                 sock.close()
                 continue
             await loop.create_datagram_endpoint(UDPProtocol, sock=sock)
-            print(f"fake-kasa: {ALIAS} is now DEAF to broadcast discovery", flush=True)
+            logger.info("%s is now DEAF to broadcast discovery", ALIAS)
             return
         raise RuntimeError(f"{ALIAS}: could not rebind to {own_ip}:{PORT} to go deaf")
 
@@ -314,13 +320,14 @@ async def main() -> None:
     server = await asyncio.start_server(tcp_handler, "0.0.0.0", PORT)
     extra = f", {OUTLETS} outlets" if IS_STRIP else ""
     reach = " UNICAST-ONLY (deaf to broadcast discovery)" if UNICAST_ONLY else ""
-    print(
-        f"fake-kasa: {ALIAS} ({MODEL}, kind={KIND}{extra}) on UDP+TCP :{PORT}{reach}",
-        flush=True,
+    logger.info(
+        "%s (%s, kind=%s%s) on UDP+TCP :%s%s", ALIAS, MODEL, KIND, extra, PORT, reach
     )
-    async with server:
-        await server.serve_forever()
+    async with server, asyncio.TaskGroup() as tasks:
+        tasks.create_task(keep_alive())
+        tasks.create_task(server.serve_forever())
 
 
 if __name__ == "__main__":
+    configure_logging(service="fake-kasa", version="harness")
     asyncio.run(main())

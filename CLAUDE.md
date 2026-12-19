@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-<!-- luxarch:claude-pointer asset v16 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
+<!-- luxarch:claude-pointer asset v18 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
 
 ## How to work here (fleet conduct — read the standard, not just this block)
 
@@ -20,15 +20,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **Ask** — deleting anything; changing scope; a deferral/allowlist/exemption; publishing outward (pushing another repo, a force-push, a history rewrite); a genuine product fork where the choice is taste, not correctness.
 - **Do it** — aligning code to a ratified standard or a guard red; anything you have evidence for that is reversible in one commit. The standard already decided; say what you did.
-- **Work what you find.** A finding in the work at hand is fixed in that change, with its test; the only other routes are `/escalate` for another repo's guard or emitted asset and one question to the owner, never a follow-up issue, `dropped`, a stated limit or a self-parked `on_hold` (the conduct standard, "Work what you find; never defer it").
+- **Work what you find.** A finding you can fix is fixed in that change, with its test; the only other routes are `/escalate` for another repo's guard or emitted asset and, when it is the owner's call, its own issue filed at once `on_hold` with `waiting_on: "owner: <the question?>"`; never filed `todo` for later, `dropped`, a stated limit, a self-parked `on_hold` or left in chat (the conduct standard, "Work what you find; never defer it").
 
-**Work the guard reds in `luxarch --plan` order. Never ask which family or sweep is next.** The order is decided. An escalation covers ONE site: its family keeps going.
+**Your mandate is one objective unless the owner delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
+
+**Under a queue mandate, work the guard reds in `luxarch --plan` order. Never ask which family or sweep is next.** The order is decided. An escalation covers ONE site: its family keeps going.
 
 **Check one rule or one file with a targeted run, never a filtered full scan.** `luxarch --rule <id>` runs only the matching rules (exact or substring, repeatable). `luxarch --path <file>` (repeatable: name every file you touched in one run) runs only the per-file rules, on those files alone, in seconds, and says how many whole-tree rules it left out; `--rule <id> --path <file>` shows one rule's sites in that file. The whole repo's per-rule counts are in `.luxarch-status.json` (`make status`). A full scan piped into `grep`, `head` or `tail` is denied by the emitted `targeted-guard-run` hook.
 
 **An owner hold is exactly as wide as the owner said.** "Hold off on X" excludes X and nothing else. It is not permission to pause, ask, or check in about anything outside X. Skip the held family, say so in one line, and keep burning down the rest.
 
-**End every turn that worked guard reds with `reds: N (was M)`**, plus the held families by name. A turn that ends on a question while N > 0, outside an ask-class, is the failure this block exists to stop.
+**Under a queue mandate, end every turn that worked guard reds with `reds: N (was M)`**, plus the held families by name. A queue turn that ends on a question while N > 0, outside an ask-class, is the failure this block exists to stop.
 
 When you do ask: **one decision per message**, the evidence that makes it answerable, your recommendation stated as one, and a question answerable in one word. **A recommendation that ends in a menu is not a recommendation** — if you rejected the alternatives, re-offering them asks the owner to redo your analysis.
 
@@ -152,7 +154,7 @@ The application uses an asynchronous event-driven architecture with these key co
    - System information (60 seconds)
 1. **InfluxDB Storage** (`app/storage/influxdb.py`) - Persists time-series data
 1. **Configuration** (`app/core/config.py`) - Environment-based configuration management
-1. **Health Check** (`app/health/check.py`) - Docker healthcheck entrypoint (`python -m app.health.check`)
+1. **Health Check** (`app/health/check.py`) - the health verdict; `app/health/liveness.py` publishes it to `/tmp/alive` every 10 s for the image's `HEALTHCHECK` (luxarch's `scripts/healthcheck.py`)
 
 ## Key Configuration
 
@@ -164,7 +166,7 @@ All configuration is done through environment variables. Key settings include:
 - **Authentication**: `KASA_COLLECTOR_TPLINK_USERNAME`, `KASA_COLLECTOR_TPLINK_PASSWORD`
 - **Operational Timeouts**: `KASA_COLLECTOR_TRANSPORT_CLEANUP_TIMEOUT`, `KASA_COLLECTOR_SHUTDOWN_TIMEOUT`, `KASA_COLLECTOR_DNS_CACHE_TTL`, `KASA_COLLECTOR_MAX_RETRY_DELAY`
 - **Health Check**: `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE`
-- **Container logs** (compose, not the app): `LOG_DRIVER`, `LOG_MAX_SIZE`, `LOG_MAX_FILE`, from one `x-logging` block on every deployed service (json-file, 10m × 5)
+- **Container logs** (compose, not the app): one `x-logging` block on every deployed service, its values literal (json-file, 10m × 5; `repo.compose_logs_bounded`)
 - **Bundled stack**: `GRAFANA_INFLUX_PASSWORD`, Grafana's read-only InfluxDB sign-in, created by `ops/influxdb/init-dbrp.sh` on InfluxDB's first start (an older volume needs it created once: docs/troubleshooting.md)
 
 ## Important Notes
@@ -201,7 +203,7 @@ Each env file names its stack in `COMPOSE_PROFILES`: `.env.dev` → `collector,b
 
 **Variables interpolate file-wide, regardless of profile.** `${ENV_FILE:?}` on the `collector` service is resolved even for an `--profile e2e` run, which is why `scripts/e2e-test.sh` exports `ENV_FILE` although nothing in the e2e profile reads it.
 
-Images: the NAME declares provenance (`repo.image_name_declares_provenance`) and stacks pin only IMMUTABLE tags (`repo.deploy_tag_is_immutable`). `make dev-deploy` (→ `publish-sha`) pushes `:sha-<commit>` once (moving the `:dev` alias onto it) and `make release` pushes `:VERSION` only; both build the `production` stage through luxarch's emitted image block (`repo.image_block_wired`) — never a hand-written publish flow. GHCR gets `:VERSION` from `make release-public`, which also moves the public `:latest` to the released digest (`PUBLIC_LATEST := 1`, owner's call), and only when VERSION is origin's newest release. The hardware-free stacks run BARE local images that are never pushed: `make harness-build` → `kasa-collector-fake:test`, `make test-e2e` → `kasa-collector-e2e:test` (the production stage, under its own `<repo>-<role>:test` name, so it never shares a tag with the image block's TEST_IMAGE `kasa-collector:test` that `make test` builds; each is rebuilt from source right before use). The runtime image ships only the app's venv — no Poetry, no pip (luxaudit's image leg scans it). Bundled InfluxDB uses a v1 DBRP mapping (`ops/influxdb/init-dbrp.sh`) because the dashboards are InfluxQL; the Grafana datasource (uid `uDxwFcOGz`) signs in as the read-only v1 user `grafana` (`GRAFANA_INFLUX_PASSWORD`, created by that init script), never with the InfluxDB operator token, because its datasource proxy lends the credentials to every Grafana user. The emulator (`harness/fake_kasa.py`) does IOT plugs (emeter + non-emeter) and HS300-style strips (per-outlet emeter) via `KASA_FAKE_KIND`; `KASA_FAKE_OUTLET_ALIAS` gives every outlet one name, which the e2e `Fake Twin Strip` uses to prove outlets sharing a name keep separate series; `KASA_FAKE_LEGACY_UNITS` reports A / V / W / kWh floats as HS110 hardware v1 firmware does (the e2e `Fake Legacy Plug`). `harness/fake_smart.py` is a SMART P316M strip over KLAP v2 (the e2e `Fake P316M Strip`), proving a SMART strip's outlets are collected as separate series; with `KASA_FAKE_PROTOCOL=iot` it is an HS300 behind KLAP (the e2e `Fake KLAP HS300`), proving the discovery re-class in `kasa_compat.py`.
+Images: the NAME declares provenance (`repo.image_name_declares_provenance`) and stacks pin only IMMUTABLE tags (`repo.deploy_tag_is_immutable`). `make dev-deploy` (→ `publish-sha`) pushes `:sha-<commit>` once (moving the `:dev` alias onto it) and `make release` pushes `:VERSION` only; both build the `production` stage through luxarch's emitted image block (`repo.image_block_wired`) — never a hand-written publish flow. GHCR gets `:VERSION` from `make release-public`, which also moves the public `:latest` to the released digest (`PUBLIC_LATEST := 1`, owner's call), and only when VERSION is origin's newest release. The hardware-free stacks run BARE local images that are never pushed: `make harness-build` → `kasa-collector-fake:$(TEST_TAG)`, `make test-e2e` → `kasa-collector-e2e:$(TEST_TAG)` (the production stage; TEST_TAG is the build core's per-checkout tag, which make exports to compose, so two checkouts never run each other's image; each is rebuilt from source right before use). The runtime image ships only the app's venv — no Poetry, no pip (luxaudit's image leg scans it). Bundled InfluxDB uses a v1 DBRP mapping (`ops/influxdb/init-dbrp.sh`) because the dashboards are InfluxQL; the Grafana datasource (uid `uDxwFcOGz`) signs in as the read-only v1 user `grafana` (`GRAFANA_INFLUX_PASSWORD`, created by that init script), never with the InfluxDB operator token, because its datasource proxy lends the credentials to every Grafana user. The emulator (`harness/fake_kasa.py`) does IOT plugs (emeter + non-emeter) and HS300-style strips (per-outlet emeter) via `KASA_FAKE_KIND`; `KASA_FAKE_OUTLET_ALIAS` gives every outlet one name, which the e2e `Fake Twin Strip` uses to prove outlets sharing a name keep separate series; `KASA_FAKE_LEGACY_UNITS` reports A / V / W / kWh floats as HS110 hardware v1 firmware does (the e2e `Fake Legacy Plug`). `harness/fake_smart.py` is a SMART P316M strip over KLAP v2 (the e2e `Fake P316M Strip`), proving a SMART strip's outlets are collected as separate series; with `KASA_FAKE_PROTOCOL=iot` it is an HS300 behind KLAP (the e2e `Fake KLAP HS300`), proving the discovery re-class in `kasa_compat.py`.
 
 ## Naming Convention
 
@@ -220,7 +222,7 @@ Images: the NAME declares provenance (`repo.image_name_declares_provenance`) and
 
 - Python package: `app/` at the repo root (fleet layout standard — deployed apps use `app/`, not `src/`). Subpackages: `app/core`, `app/collector`, `app/storage`, `app/health`.
 - Import statements are `app.`-prefixed: `from app.collector.kasa_api import KasaAPI`
-- Entrypoint: `python -m app.main`; healthcheck: `python -m app.health.check`
+- Entrypoint: `python -m app.main`; healthcheck: `scripts/healthcheck.py alive /tmp/alive 30` (in the Dockerfile only, so any pinned tag runs the check it ships); `python -m app.health.check` prints the verdict
 - Container working directory: `/app`
 - Volume mount targets: `/app/output`
 - Environment variable prefixes: `KASA_COLLECTOR_*`
@@ -299,6 +301,7 @@ Secret scanning is fleet-owned too: there is no local `.gitleaks.toml` (luxlint'
 - `app/storage/influxdb.py` - InfluxDB time-series persistence
 - `app/core/logging_config.py` - the fleet's one logging setup (`luxarch --emit logging`, never hand-edited): JSON lines on stdout, `LOG_FORMAT=text` for local runs; `app/main.py`'s `configure_app_logging()` installs it with the per-component `KASA_COLLECTOR_LOG_LEVEL_*` levels
 - `app/storage/sysinfo_fields.py` - one InfluxDB field type per sysinfo key, and the keys never written (coordinates, ssid, bssid, lnk_on)
-- `app/health/check.py` - Docker health check script
+- `app/health/check.py` - the health verdict (fresh heartbeat, written by this run)
+- `app/health/liveness.py` - publishes that verdict to `/tmp/alive`, which the HEALTHCHECK reads
 - `app/health/heartbeat.py` - the heartbeat each storing cycle writes, which the health check reads
 - `Makefile` / `VERSION` / `pyproject.toml` - Fleet build, versioning, deps + tooling

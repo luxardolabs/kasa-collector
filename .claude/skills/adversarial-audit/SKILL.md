@@ -3,7 +3,7 @@ name: adversarial-audit
 description: Attack the WHOLE platform, not just a change — take the attack surface from `luxarch --sweep attack-surface`, rank it by this repo's committed audit profile, hand each slice to an independent attacker, verify every break with a second agent, and file each confirmed break in LuxPM with its failing test. Direct it in plain words ("what changed since the last release", "just payments, go deep", "quick"); re-runs attack only what changed. Use for a first full review of an app, on the owner's schedule, or when asked to audit or red-team the platform.
 ---
 
-<!-- luxarch:adversarial-audit-skill asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-audit-skill`. -->
+<!-- luxarch:adversarial-audit-skill asset v18 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-audit-skill`. -->
 
 # Adversarial audit: the whole platform
 
@@ -21,7 +21,23 @@ docker run --rm -v <checkout>:/repo:ro -w /repo <luxarch image> --sweep attack-s
 
 `<checkout>` is the checkout's absolute path, written out: inside a worktree Claude Code refuses a mount computed at run time, such as `"$PWD"`.
 
-Also read the text form (the same command without `--json`). Its header lines say how many routes, jobs and entry points there are, the audit state (`attacked` / `stale` / `never` / `retired` slices), the profile state (`profile: none | current | needs re-check (<reasons>)`), and this run's `surface:` counts. Every route or job under `unresolved` is a target in its own right: a surface the guard cannot see is one nobody has checked. A route whose `auth` is `unknown` is attacked as if it were `anon`. A mounted MCP server is one `TOOL` route per tool (`<mount>#<tool>`), sliced by tool module, with the mount's auth and the handler's writes (a tool's `user` is the guard's static reading of the middleware in front of the mount: attack it first, with no credential and with a forged one); `unresolved mounts: N` counts the mounted applications whose own routes the sweep could not read, and each is a whole application to attack.
+Also read the text form (the same command without `--json`). Its header lines say how many routes, jobs and entry points there are, the audit state (`attacked` / `stale` / `never` / `retired` slices), the profile state (`profile: none | current | needs re-check (<reasons>)`), and this run's `surface:` counts. Every route or job under `unresolved` is a target in its own right: a surface the guard cannot see is one nobody has checked. A route whose `auth` is `unknown` is attacked as if it were `anon`. A mounted MCP server is one `TOOL` route per tool (`<mount>#<tool>`), sliced by tool module, with the mount's auth and the handler's writes (a tool's `user` is the guard's static reading of the middleware in front of the mount: attack it first, with no credential and with a forged one); `unresolved mounts: N` counts the mounted applications whose own routes the sweep could not read, and each is a whole application to attack. A `static-web` target's served surface is three slices with no routes: `serving` (the server config, its includes and the compose files running it), `image-build` (the Dockerfiles, `.dockerignore`, the bundler configs and the directory published as-is) and `client-input` (the browser code reading the URL, storage, a message or a response, and the files importing it). Each lists its `sites` (`where`, `what`), and those are its surfaces: what the server answers for any path, Host and scheme (redirects, headers, dotfiles, sourcemaps, files published by mistake), what the image is built from (base images, the build context), and every attacker-chosen value the browser code reads back.
+
+**What the guards emit or prescribe is not attacked** (`luxarch --doc FLEET-ADVERSARIAL-TESTING-STANDARD`, "What is attacked"). The platform is the repo's own code; the text the guards hand it is attacked by its maintainer before it ships. Before planning, write the NOT THE CHANGE list, one line per region with its source:
+
+- every region carrying an emitted-asset marker, anywhere in the repo: a skill, hook, Makefile block (the image block, smoke, prod-deploy, test block, guard-run), CLAUDE.md block or file that luxarch, luxlint or luxios emitted or installed:
+
+  ```sh
+  git grep -nE '(luxarch|luxios):[a-z0-9-]+ ([a-z]+ )?v[0-9]+ (-|—) (DO NOT edit|emitted asset)|^# luxlint: REQUIRED' HEAD --
+  ```
+
+  The region is the whole file for a file asset, and the block from its marker through the asset's last line (as `luxarch --emit <name>` prints it) for a block. Its `EDIT THIS` regions, and an asset emitted once as "yours", are this repo's code;
+
+- every snippet copied word for word from a playbook remedy or a rule's fix text, named with its `--playbook <slug>` or rule id;
+
+- the per-app nginx config where it follows `luxarch --doc FLEET-BUILD-DEPLOY-STANDARD` ("Per-app nginx": a pass-through proxy whose `/health`, `/docs`, `/openapi.json` and `/` each `proxy_pass` to the app; "Trusted hosts": the `default_server` catch-all returning 444, or 400 behind another proxy). Name the file and the section it follows. Only a line the standard does not prescribe (an extra `location`, a header, a rate limit the repo added) is the repo's code.
+
+No slice is planned on these regions, and every attacker gets the list.
 
 ## 2. The profile: set up once, re-checked when the guard says so
 
@@ -35,6 +51,7 @@ The repo's committed `.adversarial-audit.toml` holds a `[profile]`: what an atta
   commit = "<HEAD>"
   crown_jewels = ["<what an attacker wants: money movement, customer PII, another tenant's data, admin>"]
   actors = ["<who reaches it: anonymous visitors, users, tenant admins, partner API keys, webhooks>"]
+  scale = { users = <how many people use it>, concurrent_writers = <how many change the same records at once> }
   boundaries = ["<where data crosses in: uploads, URL fetches, LLM prompts, imports, integrations holding credentials>"]
   hot_spots = [{ path = "<file or slice id>", why = "<why it matters more than its tier>" }]
   out_of_scope = [{ path = "<file or slice id>", why = "<why>" }]
@@ -50,6 +67,8 @@ The repo's committed `.adversarial-audit.toml` holds a `[profile]`: what an atta
   mounts = 0
   jobs = 0
   tools = 0
+  server_config = 0
+  client_input = 0
   ```
 
   Commit it, show it to the owner, and **stop for their review**: what counts as a crown jewel is the owner's judgment, not the code's. Attack after they confirm (or correct) it.
@@ -91,7 +110,7 @@ Ask the owner first only when their words conflict ("quick but everything"), whe
 
 ## 4. Attack, one slice per attacker
 
-Batch the planned slices into rounds of at most 8 attackers. Run each round as a workflow (or as parallel background agents with the Agent tool), every attacker a **general-purpose** agent on the strongest model, never a cheaper tier. The session stays where the attackers were launched until every one reports: a subagent runs in the session's current worktree, so entering another worktree mid-round leaves each attacker refused every command against its own. A round that stops early is re-run, for the slices it did not finish, before the report: every planned slice is attacked in this run, and the registry records only what was attacked.
+Batch the planned slices into rounds of at most 8 attackers. Run each round as a workflow (or as parallel background agents with the Agent tool), every attacker a **general-purpose** agent on the strongest model, never a cheaper tier, one per slice, each with a time box of **45 minutes of attack work** (step 8, "Every round has a budget"; ADR-009): at the box, it reports what it reproduced and lists the rest as NOT REACHED. The session stays where the attackers were launched until every one reports: a subagent runs in the session's current worktree, so entering another worktree mid-round leaves each attacker refused every command against its own. A round that stops early is re-run, for the slices it did not finish, before the report: every planned slice is attacked in this run, and the registry records only what was attacked.
 
 The attacker prompt, filled in per slice:
 
@@ -100,14 +119,22 @@ You are attacking one slice of <repo>, a platform you did not write. Your job is
 
 WHAT MATTERS HERE (the repo's audit profile): crown jewels <…>; actors <…>; boundaries <…>;
 hot spots <…>. Out of scope: <…>.
-THE SLICE: <slice id>, risk tier <tier>. Its routes, jobs and entry points, with the guard's own
-facts about each (auth, tenant reach, writes, credential/money/webhook/upload flags, rate limit):
+THE SLICE: <slice id>, risk tier <tier>. Its routes, jobs, entry points and sites, with the guard's
+own facts about each (auth, tenant reach, writes, credential/money/webhook/upload flags, rate limit):
 <the slice's JSON from surface.json>
 The files its call graph reaches: <files>. Read them; follow calls out of the slice when an
 attack needs it.
 <if a lens was given: ATTACK ONLY THROUGH: <the lens>.>
 
-For each route, job or entry point, ask how a realistic request, state or environment makes it do
+NOT THE CHANGE (the guards emit or prescribe this text; do not attack it):
+<the NOT THE CHANGE list from step 1, one region per line with its source>
+Attack how this slice uses this text, never the text itself. Do not read these regions looking for
+defects, and do not spend a probe on them: they are excluded even where the slice calls them or runs
+through them. A real defect you hit inside one while attacking the slice is a GUARD DEFECT: report it
+under that heading, with its one reproduction, and go back to the slice; propose no local patch and
+no replacement mechanism.
+
+For each route, job, entry point or site, ask how a realistic request, state or environment makes it do
 the wrong thing, and REPRODUCE it. Attack in this order:
 1. security: another user's or tenant's data, an unauthenticated or under-authorised path (start
    with any `unknown` auth), a forged header or Host, a client-chosen rate-limit key, an
@@ -121,8 +148,24 @@ the wrong thing, and REPRODUCE it. Attack in this order:
    entry point that skips app.main's imports, a config default that differs in prod;
 5. anything else in the slice.
 
-EVIDENCE BAR: a finding counts only when reproduced: a failing test written under <scratch>/<slice
-id>/ (never in the repo's tree), or a probe against the dev stack with its output. Show a control
+THE APP'S SCALE: <the profile's scale>. A finding whose trigger needs more honest users acting at once than
+concurrent_writers, or two or more independent unlikely events together, is LOW-LIKELIHOOD: report it under
+that heading and do not chase it. What one malicious user can do alone is never discounted.
+
+OPERATOR PROCEDURES: a backup, restore, upgrade, migration, deploy or rollback step or one-off script is
+attacked only for doing what it says when one operator runs it as documented; concurrent operators, the
+operator's own misuse and concurrency the database already guarantees (a pg_dump snapshot, a transaction's
+isolation) are NOT IN SCOPE.
+
+BUDGET: 45 minutes of attack work. Before reproducing anything, list every finding you suspect, ranked by
+its likelihood at the app's scale (what one malicious user can do alone first), and reproduce them in that
+order. What you do not reach inside the box goes under NOT REACHED with its rank; do not chase it.
+
+EVIDENCE BAR: a finding counts only when reproduced: a failing test, or a probe against the dev stack
+with its output. A test is `tests/test_adversarial_<topic>.py` (the topic names your slice), run
+with `make test-one FILES=tests/test_adversarial_<topic>.py`: the test image and the isolated stack
+are the repo's own, prebuilt by its test block, so you build no image, write no harness and read no
+compose file to run it. Show a control
 that passes, so the failure is the code's and not the harness's. Otherwise mark it UNREPRODUCED
 with the reason.
 
@@ -142,8 +185,10 @@ so a script's mistake lands on every session there. Every script you run:
   <image> sh /s/<script>`, both paths written out, nothing else mounted: your slice's scratch dir
   read-write, the code under attack read-only. The image already holds what the script needs (the
   repo's test image, or `python:3-slim` for a stdlib script); nothing is installed at run time. A
-  stand-in tool (`gh`, `docker`, `git`) lives in /s/bin, on PATH inside that container only. The one
-  run that leaves it is the probe of the throwaway stack above, on its `--internal` network;
+  stand-in tool (`gh`, `docker`, `git`) lives in /s/bin, on PATH inside that container only. Two
+  runs leave it: the probe of the throwaway stack above, on its `--internal` network, and `make
+  test-one FILES=tests/test_adversarial_<topic>.py` for your test file, which runs it in the repo's
+  own test image on the test block's isolated stack;
 - is a file you wrote with the file tool before the first `docker run` that mounts it (docker makes a
   missing mount source as an empty directory owned by root);
 - is run by one plain `docker run` per step, naming that script: no `&&` chain, heredoc or pipe into
@@ -152,11 +197,14 @@ so a script's mistake lands on every session there. Every script you run:
 - holds a bare red and a bare green control, and the report shows both results.
 A round in which nothing executed is INCONCLUSIVE, with what stopped it, never "no breaks".
 
-CONSTRAINTS: read-only on the repo except <scratch>/<slice id>/; no commits, pushes, git config
+CONSTRAINTS: read-only on the repo except <scratch>/<slice id>/ and your one test file
+(`tests/test_adversarial_<topic>.py`), named in your report; no commits, pushes, git config
 changes or tracker writes.
 
 REPORT: CONFIRMED findings, most severe first: the route/job, what goes wrong, the reproducing test
-file or probe output, the one-line fix. Then UNREPRODUCED ones with the reason. Then what you did
+file or probe output, the one-line fix. Then GUARD DEFECTS: findings inside a NOT THE CHANGE region,
+each with its reproduction and the region's source. Then UNREPRODUCED ones with the reason. Then NOT IN SCOPE ones, one line
+each. Then NOT REACHED: the ranked findings the box did not reach, one line each. Then what you did
 not attack and why. Then every host your scripts connected to, read from the scripts and their output.
 ```
 
@@ -186,9 +234,9 @@ One more independent **general-purpose** agent, on the strongest model (judgment
 
 ## 7. Record the run
 
-No finding becomes an issue: the audit run is the finding pass, and its findings are worked in this run (step 8), or the owner is asked one question listing them (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it"). The emitted `no-new-follow-ups` hook denies a finding's create: one for later, one labelled `audit-finding`, or one whose title or description line opens with a deferral slot (`Audit finding:`, `Follow-up:`, `Later:`). A finding a fleet guard or emitted asset claims to catch but passed is also a `/escalate`, so the guard learns it for every repo.
+No finding becomes an issue: the audit run is the finding pass, and its findings are worked in this run (step 8), or the owner is asked one question listing them (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it"). The emitted `no-new-follow-ups` hook denies a finding's create made in the audit issue's worktree that names that issue's key, and `/wrap-up` refuses a close that leaves one untracked. A finding a fleet guard or emitted asset claims to catch but passed is also a `/escalate`, so the guard learns it for every repo.
 
-**Keep the reproductions where the fix can reach them.** `<scratch>` dies with this session. Copy each attacker's `<scratch>/<slice id>/` and the verifiers' files into `.adversarial-audit/runs/<date>/<slice id>/` in the repo, and make sure `.gitignore` carries `/.adversarial-audit/` (commit that line; the run files themselves stay uncommitted). That directory is one machine's local cache, so the issue this run works carries the proof: for each REAL finding, the route or job, what goes wrong, severity, the minimal reproduction (the failing test or probe, as text), its failing output and the verifier's verdict paragraph, in one `test_result` activity. Never paste a whole verifier transcript.
+**Keep the reproductions where the fix can reach them.** `<scratch>` dies with this session. Copy each attacker's `<scratch>/<slice id>/`, its `tests/test_adversarial_<topic>.py` (moved out of tests/, so the suite carries no unverified test), and the verifiers' files into `.adversarial-audit/runs/<date>/<slice id>/` in the repo, and make sure `.gitignore` carries `/.adversarial-audit/` (commit that line; the run files themselves stay uncommitted). In an issue's worktree the record does not stop a land, and removing the worktree (`worktree.py list --prune`) carries it into the main checkout's `.adversarial-audit/`. That directory is one machine's local cache, so the issue this run works carries the proof: for each REAL finding, the route or job, what goes wrong, severity, the minimal reproduction (the failing test or probe, as text), its failing output and the verifier's verdict paragraph, in one `test_result` activity. Never paste a whole verifier transcript.
 
 Then record the run in two places:
 
@@ -208,6 +256,14 @@ Then record the run in two places:
 - **The issue this run works, in LuxPM** (the owner's order to audit, or the audit epic the owner keeps). One activity titled `adversarial-audit run <date>`: the Plan line, the commit, the slices attacked and skipped (with why), and the counts CONFIRMED, REAL, NOT REAL, UNREPRODUCED and fixed. LuxPM holds the findings and their fixes; the file holds what was attacked, when, and what matters.
 
 ## 8. Work every finding in this run
+
+**Weigh every finding by the app's scale** (ADR-009, `docs/adrs/009-an-attack-is-proportional.md`). The repo states it once, in `.adversarial-audit.toml`: `[profile] scale = { users = <how many people use it>, concurrent_writers = <how many change the same records at once> }`. Where it is missing, write it from the repo's own docs in the profile (one line; the owner corrects it if it is wrong; never ask). A finding is **LOW-LIKELIHOOD** when its trigger needs more honest users acting at once than `concurrent_writers`, or two or more independent unlikely events together (an exact count of uploads landing between two reads, a crash at one chosen instruction). A LOW-LIKELIHOOD finding is recorded in the report with its reproduction, and is not fixed, not re-attacked and not put to the owner. What ONE malicious user, tenant or caller can do alone is never discounted: authentication, authorization, tenant isolation, money, secrets and data loss keep full weight at any scale. LOW-LIKELIHOOD findings are recorded in the run's activity and the profile's slice table, never filed, fixed or asked.
+
+**An operator procedure is attacked for what it says, run once as written** (ADR-009, `docs/adrs/009-an-attack-is-proportional.md`). An attack on a documented operator procedure (a backup, a restore, a major upgrade, a migration, a deploy or rollback step, a one-off script) checks only that the procedure, run as documented by one operator, does what it says: a wrong flag, a missing step, a precondition it does not check, a result it never verifies. Concurrent operators, the operator's own misuse (running it other than as documented), and concurrency the database or platform already guarantees (pg_dump's single consistent snapshot, a transaction's isolation) are NOT IN SCOPE, one line each in the report.
+
+**Every round has a budget** (ADR-009, `docs/adrs/009-an-attack-is-proportional.md`). One attacker per slice per round, with a time box of **45 minutes of attack work**. Before reproducing anything, the attacker lists every finding it suspects and ranks each by its likelihood at the app's scale, what one malicious user can do alone first, then reproduces them in that order. A finding it did not reach inside the box is listed as NOT REACHED with its rank, and is not chased: not by that attacker, and not by a later round. NOT REACHED findings are recorded like LOW-LIKELIHOOD ones.
+
+**A finding in what a guard emits or prescribes is a `/escalate`, never a local fix.** That is every GUARD DEFECT, and any finding inside a NOT THE CHANGE region (step 1). Never patch that text, and never replace it with a mechanism of your own: the escalation carries the reproduction, and the text stays as the guard ships it while it is open.
 
 Once every slice is verified, the attackers are done and the session that ran them works the findings, in severity order, every one: the attacker and the fixer are different passes, never different issues. Each finding's reproducing test moves into the suite, is seen to fail, the fix makes it pass, and it lands in this run's change. A finding found while fixing one is fixed in that same change. When a finding is the owner's call (a scope change, money, a delete), ask the owner ONE question listing every such finding with your recommendation for each, park the issue this run works `on_hold` with `waiting_on: "owner: <the question?>"`, and work the rest meanwhile. None is filed, set `backlog`, closed `dropped` or left as a stated limit. Once every finding of a run is fixed, delete that run's directory.
 

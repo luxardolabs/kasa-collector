@@ -1,21 +1,24 @@
 """The container HEALTHCHECK must mean "this process is collecting", nothing weaker.
 
-Run exactly as Docker runs it (`python -m app.health.check`, exit code is the verdict). An
+`python -m app.health.check` gives the verdict (its exit code), and the image's HEALTHCHECK
+reads it from the liveness file the collector publishes. An
 adversarial pass showed `make smoke` passing on a container that collected nothing: with file
 output off the check was healthy unconditionally, and with it on, a data file the PREVIOUS build
 left in the persistent output directory passed for the new one.
 """
 
+import asyncio
 import json
 import logging
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
-from app.health import heartbeat
+from app.health import heartbeat, liveness
 
 
 def _run_check(tmp_path, **env):
@@ -167,6 +170,118 @@ class TestHeartbeatWriter:
         )
         heartbeat.beat()  # must not raise: a full disk must not stop collection
         assert "heartbeat" in caplog.text.lower()
+
+
+PROBE = Path(__file__).resolve().parents[1] / "scripts" / "healthcheck.py"
+
+
+@pytest.mark.unit
+class TestLivenessFile:
+    """The image's HEALTHCHECK passes exactly while the collector's own verdict is healthy."""
+
+    @pytest.fixture(autouse=True)
+    def files(self, tmp_path, monkeypatch):
+        self.alive = tmp_path / "alive"
+        monkeypatch.setattr(liveness, "ALIVE_FILE", self.alive)
+        monkeypatch.setattr(heartbeat, "HEARTBEAT_FILE", str(tmp_path / "heartbeat"))
+
+    def _probe(self) -> int:
+        command = [sys.executable, "-I", "-S", str(PROBE), "alive", str(self.alive)]
+        return subprocess.run([*command, "30"], check=False).returncode
+
+    def test_passes_while_this_run_stores_data(self):
+        heartbeat.beat()
+        assert liveness.publish()[0]
+        assert self._probe() == 0
+
+    def test_fails_before_anything_is_stored(self):
+        assert not liveness.publish()[0]
+        assert self._probe() == 1
+
+    def test_fails_as_soon_as_the_stored_data_is_too_old(self, tmp_path):
+        heartbeat.beat()
+        liveness.publish()
+        _write_heartbeat(tmp_path, age_seconds=100_000)
+        assert not liveness.publish()[0]
+        assert self._probe() == 1
+
+    def test_a_previous_runs_heartbeat_does_not_pass(self, tmp_path):
+        self.alive.touch()
+        _write_heartbeat(tmp_path, boot="00000000-0000-0000-0000-000000000000")
+        liveness.publish()
+        assert self._probe() == 1
+
+    def test_a_collector_that_stopped_publishing_fails(self):
+        heartbeat.beat()
+        liveness.publish()
+        then = time.time() - 31
+        os.utime(self.alive, (then, then))
+        assert self._probe() == 1
+
+    def test_an_unwritable_location_never_raises(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setattr(liveness, "ALIVE_FILE", tmp_path / "no" / "dir" / "alive")
+        heartbeat.beat()
+        liveness.publish()
+        assert "liveness" in caplog.text
+
+    async def test_each_change_of_verdict_is_logged_once_with_its_reason(
+        self, monkeypatch, caplog
+    ):
+        verdicts = iter(
+            [(False, "none yet"), (True, "ok"), (True, "ok"), (False, "stale")]
+        )
+
+        async def no_wait(_seconds):
+            pass
+
+        def publish():
+            try:
+                return next(verdicts)
+            except StopIteration:
+                raise _StopLoop from None
+
+        monkeypatch.setattr(liveness, "publish", publish)
+        monkeypatch.setattr(liveness.asyncio, "sleep", no_wait)
+        with caplog.at_level(logging.INFO), pytest.raises(_StopLoop):
+            await liveness.keep_publishing()
+        assert [r.getMessage() for r in caplog.records if "Health:" in r.message] == [
+            "Health: not healthy yet (none yet)",
+            "Health: healthy (ok)",
+            "Health: unhealthy (stale)",
+        ]
+
+    async def test_the_collector_publishes_from_start_to_shutdown(self, monkeypatch):
+        """main() drops the last run's file first, publishes while it runs, and stops."""
+        from app import main as main_mod
+
+        self.alive.touch()
+        seen = []
+
+        class _Collector:
+            async def start(self):
+                seen.append(self_test.alive.exists())
+                heartbeat.beat()
+                await asyncio.sleep(0.05)
+                seen.append(len(_publishers()))
+                raise asyncio.CancelledError
+
+            async def shutdown(self):
+                await asyncio.sleep(0)
+                seen.append(len(_publishers()))
+
+        def _publishers():
+            return [
+                t
+                for t in asyncio.all_tasks()
+                if t.get_coro().__name__ == "keep_publishing" and not t.done()
+            ]
+
+        self_test = self
+        monkeypatch.setattr(main_mod, "KasaCollector", _Collector)
+        await main_mod.main()
+        assert seen[:2] == [False, 1]
+        await asyncio.sleep(0.05)
+        assert _publishers() == []
 
 
 class _StopLoop(Exception):

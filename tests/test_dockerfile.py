@@ -7,10 +7,17 @@ otherwise leave appuser unable to import it), and the one directory appuser owns
 where the exports and the device roster are written.
 """
 
+import json
 import re
 from pathlib import Path
 
-DOCKERFILE = Path(__file__).resolve().parent.parent / "Dockerfile"
+import pytest
+
+from app.health import liveness
+from harness import liveness as fake_liveness
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCKERFILE = ROOT / "Dockerfile"
 
 
 def _production_stage() -> list[str]:
@@ -66,6 +73,32 @@ def test_the_runtime_user_owns_only_the_output_directory() -> None:
         ln for ln in _production_stage() if re.search(r"\binstall\b.*\s-o\s", ln)
     ]
     assert not installs, installs
+
+
+@pytest.mark.parametrize(
+    ("dockerfile", "publisher"),
+    [(DOCKERFILE, liveness), (ROOT / "harness" / "Dockerfile", fake_liveness)],
+)
+def test_the_healthcheck_reads_the_file_the_process_touches(
+    dockerfile: Path, publisher
+) -> None:
+    """The probe names a path and a limit; the process names a path and an interval. Apart,
+    every container reads unhealthy, or a dead one healthy."""
+    text = dockerfile.read_text().replace("\\\n", " ")
+    check = re.search(r"^HEALTHCHECK .*?CMD (\[.*\])$", text, re.M)
+    assert check, f"{dockerfile} has no exec-form HEALTHCHECK"
+    *probe, path, limit = json.loads(check[1])
+    assert probe == ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive"]
+    assert path == str(publisher.ALIVE_FILE)
+    assert int(limit) >= 2 * publisher.INTERVAL_SECONDS
+
+
+def test_compose_leaves_the_collectors_healthcheck_to_its_image() -> None:
+    """The stacks pin published tags, and an older image ships an older check: a check named
+    in compose would run a script that image does not hold, and never read healthy."""
+    compose = (ROOT / "compose.yml").read_text()
+    assert "healthcheck.py" not in compose
+    assert "app.health.check" not in compose
 
 
 # The built image is the authority: scripts/e2e-test.sh fails if anything under /app or

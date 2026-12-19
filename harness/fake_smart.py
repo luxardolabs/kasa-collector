@@ -47,6 +47,9 @@ import struct
 import time
 from typing import Any
 
+from app.core.logging_config import configure_logging
+from harness.liveness import keep_alive
+
 # --------------------------------------------------------------------- AES-128-CBC
 
 _SBOX = bytearray(256)
@@ -543,7 +546,9 @@ async def serve(http_port: int = HTTP_PORT, discovery_port: int = 20002) -> None
         _Discovery, local_addr=("0.0.0.0", discovery_port), allow_broadcast=True
     )
     try:
-        await _serve_http(http_port)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(keep_alive())
+            tasks.create_task(_serve_http(http_port))
     finally:
         discovery.close()
 
@@ -555,4 +560,5 @@ async def _serve_http(http_port: int) -> None:
 
 
 if __name__ == "__main__":
+    configure_logging(service="fake-kasa", version="harness")
     asyncio.run(serve())

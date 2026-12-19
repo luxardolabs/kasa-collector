@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERIGNORE = ROOT / ".dockerignore"
-HARNESS_DOCKERIGNORE = ROOT / "harness" / ".dockerignore"
+HARNESS = ROOT / "harness"
 
 SECRET_AND_BYTECODE_CLASSES = (
     "**/*.py[cod]",
@@ -43,10 +43,24 @@ def test_secrets_and_host_junk_are_excluded_at_any_depth() -> None:
     assert not missing, f".dockerignore must exclude these at any depth: {missing}"
 
 
-def test_the_harness_context_excludes_secrets_and_bytecode_at_any_depth() -> None:
-    wanted = (*SECRET_AND_BYTECODE_CLASSES, "**/__pycache__/")
-    missing = [p for p in wanted if p not in _patterns(HARNESS_DOCKERIGNORE)]
-    assert not missing, f"harness/.dockerignore must exclude these: {missing}"
+def test_the_harness_context_admits_only_the_files_its_dockerfile_copies() -> None:
+    """The fake-device image builds from the repo root: everything is excluded first, then
+    exactly the copied files are let back in, so no secret or host junk can reach it."""
+    lines = [
+        ln
+        for ln in (HARNESS / "Dockerfile.dockerignore").read_text().splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert lines[0] == "**"
+    copied = {
+        source
+        for ln in (HARNESS / "Dockerfile").read_text().splitlines()
+        if ln.startswith("COPY ")
+        for source in ln.split()[1:-1]
+    }
+    assert {ln.removeprefix("!") for ln in lines[1:]} == copied
+    assert all(ln.startswith("!") and "*" not in ln for ln in lines[1:])
+    assert all((ROOT / source).is_file() for source in copied)
 
 
 def test_env_example_stays_includable() -> None:

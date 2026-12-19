@@ -1,8 +1,8 @@
 # =============================================================================
 # kasa-collector — multi-stage image (fleet standard)
 #   --target production : the runtime — every deploy tag is built from it (:sha-<commit> by
-#                         `make dev-deploy`, :VERSION by `make release`, kasa-collector:test by
-#                         `make test-e2e`).
+#                         `make dev-deploy`, :VERSION by `make release`, and the local
+#                         kasa-collector-e2e image by `make test-e2e`).
 #   --target test       : production + the dev group; `make test` runs the suite in it (never pushed).
 # Runtime dependency versions come from poetry.lock. The runtime carries ONLY the app's
 # venv: no Poetry, no pip, no build tools (luxaudit's image leg scans what ships).
@@ -50,8 +50,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # plus EST5EDT/CST6CDT/MST7MDT) which Debian bookworm split into tzdata-legacy —
 # without it, update() raises ZoneInfoNotFoundError on most US devices.
 # `apt-get upgrade`: the base image lags Debian's security fixes (openssl, pcre2, …), and
-# only a rebuild from an upgraded layer clears them. The base image's own pip goes too:
+# only a rebuild from an upgraded layer clears them: OS_UPGRADE_DATE, today's UTC date from the
+# image block, makes every day's first build fetch them again. The base image's own pip goes too:
 # nothing runs it, and it vendors urllib3/msgpack/setuptools that no upgrade reaches.
+ARG OS_UPGRADE_DATE
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends tzdata tzdata-legacy \
     && rm -rf /var/lib/apt/lists/* \
@@ -69,11 +71,16 @@ RUN useradd -m -u 1000 appuser
 # root: the runtime user can read it, never rewrite it. COPY keeps the checkout's modes, so
 # they are set here: a checkout made under umask 077 would leave appuser unable to import.
 COPY app /app/app
-RUN chmod -R a+rX,go-w /app/app
+COPY scripts/healthcheck.py /app/scripts/healthcheck.py
+RUN chmod -R a+rX,go-w /app/app /app/scripts
 
 # The one directory the collector writes: the exports and the device roster, ./output
 # relative to WORKDIR when nothing is bind-mounted there. The heartbeat lives in /tmp.
 RUN mkdir -p /app/output && chown appuser:appuser /app/output
+
+# Bytecode for the venv and the app: the runtime user cannot write __pycache__, so without it
+# every start recompiles its imports. A package file that does not compile is only reported.
+RUN python -m compileall -q -j 0 "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" || true; python -m compileall -q -j 0 /app
 
 USER appuser
 
@@ -97,15 +104,15 @@ LABEL org.opencontainers.image.title="Kasa Collector" \
       org.opencontainers.image.created="${BUILD_TIMESTAMP}"
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-  CMD ["python3", "-m", "app.health.check"]
+  CMD ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive", "/tmp/alive", "30"]
 
 CMD ["python3", "-m", "app.main"]
 
 # ---- Stage 3: test — the runtime above plus the dev group (`make test-build`) ----
 # FROM production, so the suite runs on exactly the interpreter, tzdata and venv production ships.
 # Production stripped pip; it is put back here only to install Poetry, which installs the dev
-# group into the same /opt/venv. Never pushed: `make test` runs it under the bare name
-# kasa-collector:test, with the source mounted read-only over /repo.
+# group into the same /opt/venv. Never pushed: `make test` runs it under this checkout's
+# own local tag, with the source mounted read-only over /repo.
 FROM production AS test
 USER root
 ARG POETRY_VERSION=2.4.1

@@ -1,0 +1,8 @@
+# Fake-device image build context: the repo root, cut down to the files harness/Dockerfile
+# COPYs. BuildKit reads this file in place of the root .dockerignore for that Dockerfile.
+**
+!harness/fake_kasa.py
+!harness/fake_smart.py
+!harness/liveness.py
+!app/core/logging_config.py
+!scripts/healthcheck.py

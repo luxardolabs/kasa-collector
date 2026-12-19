@@ -3,10 +3,11 @@
 # Brings up the `e2e` PROFILE of the single compose.yml, waits for the collector to
 # write emeter data for the emulated devices, and asserts both device aliases show up
 # in InfluxDB. Always tears the stack down. Driven by `make test-e2e`, which first builds
-# the collector and fake images under their BARE verification names (`kasa-collector-e2e:test`,
-# `kasa-collector-fake:test`) — compose only runs those tags; nothing is pulled or pushed.
+# the collector and fake images under this checkout's own local tag (`kasa-collector-e2e:$TEST_TAG`,
+# `kasa-collector-fake:$TEST_TAG`; make exports TEST_TAG) — compose only runs those tags; nothing is pulled or pushed.
 #
-# Its own project name keeps the throwaway stack isolated from the dev/demo stacks, so
+# Its own project name, per checkout, keeps the throwaway stack isolated from the dev/demo
+# stacks and from another checkout's run, so
 # a `down -v` here can never reach their volumes.
 #
 # ENV_FILE, REGISTRY and TAG are exported only to satisfy compose interpolation:
@@ -16,10 +17,11 @@
 # kasa-collector-e2e sets its whole environment inline.
 set -euo pipefail
 
+export TEST_TAG="${TEST_TAG:?run this through: make test-e2e}"
 export ENV_FILE="${ENV_FILE:-.env.demo}"
 export REGISTRY="${REGISTRY:-unused-by-e2e}"
 export TAG="${TAG:-unused-by-e2e}"
-DC="docker compose --profile e2e -p kasa-collector-e2e"
+DC="docker compose --profile e2e -p kasa-collector-e2e-${TEST_TAG}"
 TOKEN="kasa-e2e-token"
 # Devices whose emeter data must reach InfluxDB (the two plugs + the strip).
 EXPECTED=("Fake HS110 Plug" "Fake KP115 Plug" "Fake HS300 Strip" "Fake Deaf Plug" "Fake Twin Strip" "Fake Legacy Plug" "Fake P316M Strip" "Fake KLAP HS300")
@@ -30,7 +32,7 @@ TIMEOUT="${E2E_TIMEOUT:-120}"
 cleanup() { $DC down -v >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
-echo "▶ starting e2e stack (image kasa-collector-e2e:test)…"
+echo "▶ starting e2e stack (image kasa-collector-e2e:${TEST_TAG})…"
 $DC up -d
 
 # Query InfluxDB (InfluxQL over the v1-compat API) for the emeter device_alias tags.
@@ -100,6 +102,23 @@ if [ "$out_owner" != appuser ]; then
   exit 1
 fi
 echo "✓ the runtime user owns only /app/output; its code and venv are read-only to it"
+# ---------------------------------------------------------------------------
+# The image's own HEALTHCHECK, as Docker runs it: healthy while this run stores data, on the
+# collector and on every fake device.
+not_healthy() {
+  local c
+  for c in $($DC ps -q); do
+    docker inspect -f '{{.Name}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c"
+  done | grep -v ' healthy$' || true
+}
+deadline=$(( SECONDS + 90 ))
+while [ -n "$(not_healthy)" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 3; done
+if [ -n "$(not_healthy)" ]; then
+  echo "✗ FAIL: not healthy by its own HEALTHCHECK while data is being stored:"
+  not_healthy
+  exit 1
+fi
+echo "✓ every container is healthy by its own HEALTHCHECK"
 # ---------------------------------------------------------------------------
 # The KASACOLLEC-70 regression, end to end.
 #

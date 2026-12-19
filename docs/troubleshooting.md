@@ -219,7 +219,7 @@ The copied data keeps the credentials it was created with: InfluxDB and Grafana 
 
 ### Container shows unhealthy
 
-The health check (`python -m app.health.check`) reports healthy only while **this run** of the collector is storing data. After every energy-poll cycle that stores at least one device's reading, the collector writes a heartbeat inside the container (`/tmp/kasa-collector.heartbeat`). The check needs that heartbeat to be younger than `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE` (default 120s, and never less than two fetch intervals) and written by the container's current process (judged by the kernel's process start times and boot id, so a wall-clock step does not affect it), so a restarted container can't inherit its predecessor's verdict. File output on or off makes no difference.
+The health check reports healthy only while **this run** of the collector is storing data. After every energy-poll cycle that stores at least one device's reading, the collector writes a heartbeat inside the container (`/tmp/kasa-collector.heartbeat`). The check needs that heartbeat to be younger than `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE` (default 120s, and never less than two fetch intervals) and written by the container's current process (judged by the kernel's process start times and boot id, so a wall-clock step does not affect it), so a restarted container can't inherit its predecessor's verdict. File output on or off makes no difference. The collector takes that verdict every 10 seconds and touches `/tmp/alive` while it is healthy; Docker's check only asks whether that file is at most 30 seconds old.
 
 Inspect and tune:
 
@@ -228,7 +228,7 @@ docker inspect kasa-collector | jq '.[0].State.Health'
 KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE=180   # default 120 seconds
 ```
 
-If it's unhealthy, no device's reading has been stored for that long: check the log for discovery, authentication or InfluxDB errors. The health output says which case it is: no heartbeat yet, a stale one, or one left by a previous run.
+If it's unhealthy, no device's reading has been stored for that long: check the log for discovery, authentication or InfluxDB errors. The collector logs each change of its health with the reason, and `docker exec kasa-collector python -m app.health.check` prints it now: no heartbeat yet, a stale one, or one left by a previous run.
 
 ### Timezone crash on device update ("ZoneInfoNotFoundError")
 

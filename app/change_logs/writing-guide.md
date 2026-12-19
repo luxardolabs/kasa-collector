@@ -1,4 +1,4 @@
-<!-- luxarch:changelog-guide asset v6 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit changelog-guide`. -->
+<!-- luxarch:changelog-guide asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit changelog-guide`. -->
 
 # Change Log Writing Guide (INTERNAL)
 
@@ -45,10 +45,10 @@ One-line release theme (optional).
 - {PREFIX}-NNN: the step or heads-up its `release-actions/{PREFIX}-NNN.md` names, the file removed in this commit (each step is also a runbook step above).
 
 ## Known reds
-- {RULE} — {PREFIX}-NNN — why it isn't fixable locally now (escalated, owner-approved to ship red).
+- `{LEG}`: `{RULE}` ({N} sites) — {PREFIX}-NNN — why it isn't fixable locally now (escalated, owner-approved to ship red).
 ```
 
-Omit **Known reds** when `make check` is green. Include it only when the release ships with a guard red that is examined, escalated (an open tracked issue), and owner-approved — the recorded exception the release gate requires (see `luxarch --doc FLEET-RELEASE-PROCESS` §0). A red that is unexamined, or deferred to green (`[rules.deferred]`/allowlist) rather than escalated, is **not** a Known red — it blocks the release. Mirror this section into the LuxPM release object too.
+Omit **Known reds** when `make check` is green. Include it only when the release ships with a guard red that is examined, escalated (an open tracked issue), and owner-approved — the recorded exception the release gate requires (see `luxarch --doc FLEET-RELEASE-PROCESS` §0). A red that is unexamined, or deferred to green (`[rules.deferred]`/allowlist) rather than escalated, is **not** a Known red — it blocks the release. One item per red leg `make check`'s `✗ make check FAILED:` line names (`arch`, `lint`, `test`, …), the leg in backticks before the escalation's key in this repo's LuxPM project: `make release` and `make prod-deploy` read exactly that and refuse a red leg no item records. The one exception: `make release` does not hold a release on a red `audit` leg left out of this section, because it scans each image it builds with the dependency leg instead (§0); record `audit` only for a dependency finding the owner approved to ship. Mirror this section into the LuxPM release object too.
 
 ## Rules
 

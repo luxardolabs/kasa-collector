@@ -60,13 +60,7 @@ services:
     env_file:
       - ${ENV_FILE:?}
     network_mode: host
-    restart: always
-    healthcheck:
-      test: ["CMD", "python3", "-m", "app.health.check"]
-      interval: 30s
-      timeout: 10s
-      start_period: 30s
-      retries: 3
+    restart: always # healthy by the image's own HEALTHCHECK
     volumes:
       # A named volume by default; a host path in OUTPUT_DIR must be writable by uid 1000.
       - ${OUTPUT_DIR:-kasa_collector_output}:/app/output
@@ -191,14 +185,14 @@ The publish targets are luxarch's emitted image block (`luxarch --emit image-blo
 
 ## Health checks
 
-The image ships a `HEALTHCHECK` that runs `python -m app.health.check`. It reports unhealthy when the process has stopped writing or no fresh data has landed within `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE`. No web server or extra port is involved.
+The image ships its own `HEALTHCHECK`, so compose names none. It reports unhealthy when the process has stopped writing or no fresh data has landed within `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE`. No web server or extra port is involved.
 
 ```bash
 # Status and history
 docker inspect kasa-collector --format='{{.State.Health.Status}}'
 docker inspect kasa-collector --format='{{json .State.Health.Log}}' | jq
 
-# Run it manually (inside the container)
+# The verdict with its reason (the collector also logs each change of it)
 docker exec kasa-collector python -m app.health.check
 ```
 
@@ -209,7 +203,7 @@ The collector is lightweight — a single async process polling energy meters (e
 - **Memory:** 256M limit / 128M reservation.
 - **CPU:** 0.5 limit / 0.1 reservation.
 
-Large fleets or very short poll intervals can raise these; low-power boards can lower them. The compose stacks already cap each container's log at 5 × 10 MB (`LOG_MAX_SIZE` / `LOG_MAX_FILE`, see [configuration.md](configuration.md#logging)); for a plain `docker run`, pass `--log-opt max-size=10m --log-opt max-file=5` as the example above does.
+Large fleets or very short poll intervals can raise these; low-power boards can lower them. The compose stacks already cap each container's log at 5 × 10 MB (see [configuration.md](configuration.md#logging)); for a plain `docker run`, pass `--log-opt max-size=10m --log-opt max-file=5` as the example above does.
 
 ## Kubernetes
 

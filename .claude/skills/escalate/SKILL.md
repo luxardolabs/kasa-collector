@@ -3,7 +3,7 @@ name: escalate
 description: Escalate a fleet guard (luxarch, luxlint, luxaudit, luxios) the fleet way when a red is genuinely wrong or a guard conflicts with a standard — search LuxPM first, file a self-contained fleet-escalation in this repo's project with a repro and numbers, and leave the red lit while it is open.
 ---
 
-<!-- luxarch:escalate-skill asset v10 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit escalate-skill`. -->
+<!-- luxarch:escalate-skill asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit escalate-skill`. -->
 
 # Escalate a guard
 
@@ -20,6 +20,8 @@ Escalate when the guard is **wrong**: a false red on correct code, a false green
 **Escalate a SITE, never a family.** For each site you would include, write down why the rule's documented remedy cannot be applied *there*. If a remedy applies (rename a different concept, parse at the boundary, type the field, sweep the callers), it is work, and you do it, however many callers it touches. "Cascade-heavy", "risky" and "needs coordination" describe *how* to do the work carefully; they are never a reason to stop or to ask which family is next. One genuinely wrong site does not pause the rest of its family: escalate that site and keep burning the others down.
 
 The test before filing: could the maintainer answer "apply the remedy in the fix text"? Then it is not an escalation. You answer that by **applying the remedy, not by reading it**: do the rule's documented steps in this issue's worktree and commit them. If the red clears, land it; there was nothing to escalate. A remedy that looks large, touches several services, or needs a piece of work from someone else is still the remedy: do your part.
+
+**What the guards emit or prescribe is escalated, never patched or replaced.** A real defect in an emitted asset (unedited) or in text copied word for word from a playbook remedy or a rule's fix text, found by an `/adversarial` round or anywhere else, is an escalation: `asset-defect` for an emitted asset, `remedy-fails` for a prescribed remedy. Never patch that text locally, and never clear the red with a mechanism of your own (a start-command switch, a parser, a new dependency) while the prescribed one exists: a remedy that does not fit this repo is `remedy-fails`.
 
 **Work that belongs to someone else is a request to them, never an escalation.** A step the standard gives to infra (an edge map line, an upstream), to the owner (a data copy, a hold, a token), or to another repo's agent goes to them as the standard says, while you do the rest. A guard escalation says the guard is wrong; it is not how to hand off a step.
 
@@ -50,7 +52,7 @@ The emitted `escalation-remedy-tried` hook (`luxarch --emit hooks`) denies filin
 - Label **`fleet-escalation`**. An unlabelled escalation is missed by the maintainer's sweep.
 - In a repo whose `.luxarch.toml` declares `[agents] roles`, also label it with your own role, `agent:<your role>`, spelled exactly as `/fleet-start` prints your queue: the maintainer's answer comes back to you, and no other agent of this repo works it (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Every open issue is routed").
 - `state: todo` and `waiting_on: <guard> maintainer`. It stays open, never `on_hold` or `backlog`: an agent parks only on a question to the owner. The maintainer replaces `waiting_on` with your next step when they answer, and `/fleet-start` shows you every escalation whose `waiting_on` names you.
-- `project` absent or this repo's own project code: the emitted `no-new-follow-ups` hook passes an escalation only filed here, titled and labelled as above, against a guard that is not this repo's own (its other routes, work started now and a handoff, carry no escalation title or label).
+- `project` absent or this repo's own project code: the emitted `no-new-follow-ups` hook passes an escalation only filed here, titled and labelled as above, against a guard that is not this repo's own (a ticket and a handoff carry no escalation title or label).
 - Self-contained: the maintainer reads it cold, so include the repro, numbers, evidence and **Verify** block above, a suggested fix if you have one, and what this repo did meanwhile.
 - **Never a GitHub issue.** There is no fallback.
 

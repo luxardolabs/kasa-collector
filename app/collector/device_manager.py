@@ -215,7 +215,7 @@ class DeviceManager:
             try:
                 addresses = await resolve_ipv4s(entry)
             except OSError as e:
-                self.logger.debug(
+                self.logger.info(
                     "Could not re-resolve %s, keeping %s: %s", entry, address, e
                 )
                 continue

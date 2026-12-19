@@ -69,7 +69,7 @@ The demo and local stacks serve Grafana at http://localhost:3000 (`admin`, with 
 - **Async InfluxDB writes** — one awaited write per device (a strip's points together) each poll cycle, over aiohttp
 - **Authentication** — works with newer SMART/KLAP devices requiring TP-Link account credentials
 - **Grafana dashboards** — pre-built and auto-provisioned in the demo, local and dev stacks
-- **Docker healthcheck** — `python -m app.health.check`, no web server required
+- **Docker healthcheck** — healthy only while this run is storing data, no web server required
 - **Graceful shutdown** — comprehensive resource and transport cleanup for long-running deployments
 - **Multi-arch** — published for amd64 and arm64
 

@@ -2,6 +2,10 @@
 # luxlint: REQUIRED fleet git hooks — run on EVERY commit (do not delete).
 unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL MAKEFILES \
   LUXLINT LUXLINT_IMAGE GITLEAKS_IMAGE
+# a caller's pathspec mode (`git --literal-pathspecs …`, as worktree.py land pushes, exports
+# GIT_LITERAL_PATHSPECS to this hook) is not this hook's: every git call here, and in what it runs,
+# reads pathspecs the default way
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 # 1) Commit identity. Commits must match this repo's declared identity
 #    ([repo].commit_identity; default = the luxardolabs fleet account). A `-c user.email=…`
 #    override or a wrong repo-local email UNLINKS the commit from the account — block it here.
@@ -24,6 +28,30 @@ done
 #    checkout that app pins (git config luxios.path): native gitleaks, the same fleet config.
 if ! docker info >/dev/null 2>&1; then  # no Docker CLI, or no daemon it can reach
   lx=$(git config --get luxios.path || true)
+# In a linked worktree the gate is this worktree's own luxios: `lux_own` points lx there.
+lux_own() {
+  # lux_own: in a linked worktree whose git config luxios.path (shared by every worktree) names a luxios
+  # inside the main checkout, the same path in THIS worktree, when it is a submodule checked out here,
+  # is the gate: a pin bump checks out the new luxios in its own worktree, and the main checkout's
+  # stays at the old pin until it lands. Sets lx (to that checkout) and lx_rel (its path from the
+  # worktree's top, which a refusal names); writes no git config. POSIX sh and self-contained, so
+  # another repo's hook can carry it verbatim.
+  lx_rel=
+  lo_gd=$(CDPATH= cd -- "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+  lo_cd=$(CDPATH= cd -- "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+  lo_top=$(git rev-parse --show-toplevel 2>/dev/null)
+  [ -n "$lx" ] && [ -n "$lo_gd" ] && [ -n "$lo_cd" ] && [ -n "$lo_top" ] && [ "$lo_gd" != "$lo_cd" ] || return 0
+  [ "${lo_cd##*/}" = .git ] || return 0  # a bare repository's or a submodule's worktree: luxios.path as set
+  lo_main=${lo_cd%/.git}
+  case "$lx" in "$lo_main"/*) lo_rel=${lx#"$lo_main"/} ;; *) return 0 ;; esac
+  lx_rel=$lo_rel
+  # from the worktree's top, a literal path: no pathspec magic (`:/`), which a caller's
+  # GIT_LITERAL_PATHSPECS (`git --literal-pathspecs`, as worktree.py land pushes) reads as a file name
+  case "$(git --literal-pathspecs -C "$lo_top" ls-files -s -- "$lo_rel")" in 160000\ *) ;; *) return 0 ;; esac
+  [ -f "$lo_top/$lo_rel/scripts/privacy.py" ] && lx=$lo_top/$lo_rel
+  return 0
+}
+lux_own
   if [ -n "$lx" ] && [ -f "$lx/scripts/privacy.py" ]; then
   have=$(tr -d '[:space:]' < "$lx/VERSION" 2>/dev/null || true)
   lux_pinned() {
@@ -69,7 +97,11 @@ INCS
       fi
       if [ "$want" != "$have" ]; then
         echo "REFUSING: this repo pins luxios $want, but the luxios checkout at $lx is ${have:-unversioned}: not the gate the repo pinned." >&2
-        echo "  Run: git -C \"$lx\" checkout v$want, or move the pin with /pin-bump. Never --no-verify." >&2
+        if [ -n "${lx_rel:-}" ]; then
+          echo "  Run, in this worktree: git submodule update --init \"$lx_rel\" && git -C \"$lx_rel\" fetch --tags && git -C \"$lx_rel\" checkout v$want   (its own luxios, the gate a worktree runs), or move the pin with /pin-bump. Never --no-verify." >&2
+        else
+          echo "  Run: git -C \"$lx\" fetch --tags && git -C \"$lx\" checkout v$want, or move the pin with /pin-bump. Never --no-verify." >&2
+        fi
         return 1
       fi
     done <<PINS
