@@ -9,10 +9,12 @@ slow board the collector is still importing its dependencies then, and the last 
 import logging
 from pathlib import Path
 
+from app.health.heartbeat import ALIVE_PATH
+
 logger = logging.getLogger("KasaCollector")
 
 # The path the Dockerfile's HEALTHCHECK names, in the container's own /tmp.
-ALIVE_FILE = Path("/tmp/alive")
+ALIVE_FILE = Path(ALIVE_PATH)
 
 
 def forget() -> None:

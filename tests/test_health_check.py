@@ -229,6 +229,27 @@ class TestLivenessFile:
         assert not healthy
         assert f"{missing} cannot be written" in message
 
+    @pytest.mark.parametrize("path", ["/tmp/alive", "/tmp/../tmp/alive", "//tmp/alive"])
+    def test_the_heartbeat_is_never_the_liveness_file(self, path, caplog):
+        """Sharing it, each healthy verdict would refresh the evidence it is judged on."""
+        assert heartbeat.heartbeat_file(path) == heartbeat.DEFAULT_HEARTBEAT_FILE
+        assert path in caplog.text
+        assert heartbeat.heartbeat_file("/tmp/other") == "/tmp/other"
+        assert heartbeat.heartbeat_file(None) == heartbeat.DEFAULT_HEARTBEAT_FILE
+
+    def test_the_configured_heartbeat_goes_through_that_check(self):
+        code = "from app.health import heartbeat; print(heartbeat.HEARTBEAT_FILE)"
+        env = {**os.environ, "KASA_COLLECTOR_HEARTBEAT_FILE": "/tmp/alive"}
+        run = subprocess.run(
+            [sys.executable, "-c", code],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert run.stdout.strip() == heartbeat.DEFAULT_HEARTBEAT_FILE
+        assert "KASA_COLLECTOR_HEARTBEAT_FILE" in run.stderr
+
     def test_the_last_runs_file_is_gone_before_the_slow_imports(self):
         """Docker probes seconds after a restart, while a slow board is still importing:
         with every import after the first one failing, the file must already be removed."""

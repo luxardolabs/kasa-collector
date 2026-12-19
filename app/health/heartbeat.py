@@ -24,9 +24,31 @@ import os
 
 logger = logging.getLogger(__name__)
 
-HEARTBEAT_FILE = os.getenv(
-    "KASA_COLLECTOR_HEARTBEAT_FILE", "/tmp/kasa-collector.heartbeat"
-)
+DEFAULT_HEARTBEAT_FILE = "/tmp/kasa-collector.heartbeat"
+# The liveness file the HEALTHCHECK reads (`app.health.alive_file`), which each healthy verdict
+# on the heartbeat touches.
+ALIVE_PATH = "/tmp/alive"
+
+
+def heartbeat_file(configured: str | None) -> str:
+    """The heartbeat's path: the configured one, unless it is the liveness file.
+
+    One file for both would let each verdict refresh the evidence it is judged on, and a
+    collector storing nothing would read healthy for good.
+    """
+    if not configured:
+        return DEFAULT_HEARTBEAT_FILE
+    if os.path.realpath(configured) == os.path.realpath(ALIVE_PATH):
+        logger.warning(
+            "KASA_COLLECTOR_HEARTBEAT_FILE=%s is the health check's own file. Using %s.",
+            configured,
+            DEFAULT_HEARTBEAT_FILE,
+        )
+        return DEFAULT_HEARTBEAT_FILE
+    return configured
+
+
+HEARTBEAT_FILE = heartbeat_file(os.getenv("KASA_COLLECTOR_HEARTBEAT_FILE"))
 PROC_ROOT = "/proc"
 
 
