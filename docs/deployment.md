@@ -35,7 +35,7 @@ cp .env.example .env.prod   # then edit with your real values, and set ENV_FILE=
 ## Pulling the image
 
 ```bash
-docker pull ghcr.io/luxardolabs/kasa-collector:2026.12.0
+docker pull ghcr.io/luxardolabs/kasa-collector:2026.12.1
 ```
 
 Pin a version tag for anything you deploy: a deployable does not roll, so you always know which bits you run and can roll back to them. `:latest` is for a quick try-out: it moves to each new release when that release is published.
@@ -70,7 +70,7 @@ services:
 
 ```sh
 REGISTRY=ghcr.io             # or your private registry
-TAG=2026.12.0                # the released version — pinned, never :latest
+TAG=2026.12.1                # the released version — pinned, never :latest
 ENV_FILE=.env.prod
 COMPOSE_PROFILES=collector   # the collector alone; required, an unset value starts nothing
 # OUTPUT_DIR=/srv/kasa-collector/output   # optional host path for the roster and .jsonl files
@@ -98,7 +98,7 @@ If you deploy the public image on your own host without the repo, a self-contain
 ```yaml
 services:
   kasa-collector:
-    image: ghcr.io/luxardolabs/kasa-collector:2026.12.0
+    image: ghcr.io/luxardolabs/kasa-collector:2026.12.1
     container_name: kasa-collector
     network_mode: host
     restart: unless-stopped
@@ -129,7 +129,7 @@ docker run -d \
   --env-file .env.prod \
   -v kasa_collector_output:/app/output \
   --log-opt max-size=10m --log-opt max-file=5 \
-  ghcr.io/luxardolabs/kasa-collector:2026.12.0
+  ghcr.io/luxardolabs/kasa-collector:2026.12.1
 ```
 
 The volume keeps `known_devices.json`, the roster of devices the collector has found, across container recreates. To also persist raw readings as `.jsonl`, set `KASA_COLLECTOR_WRITE_TO_FILE=True`; a host directory in place of the volume must be owned by uid 1000:
@@ -142,7 +142,7 @@ docker run -d \
   --env-file .env.prod \
   -e KASA_COLLECTOR_WRITE_TO_FILE=True \
   -v /path/to/output:/app/output \
-  ghcr.io/luxardolabs/kasa-collector:2026.12.0
+  ghcr.io/luxardolabs/kasa-collector:2026.12.1
 ```
 
 ## Remote production deploy (Makefile)
@@ -247,7 +247,7 @@ spec:
       hostNetwork: true # required for device discovery
       containers:
         - name: kasa-collector
-          image: ghcr.io/luxardolabs/kasa-collector:2026.12.0 # pin a release
+          image: ghcr.io/luxardolabs/kasa-collector:2026.12.1 # pin a release
           envFrom:
             - configMapRef:
                 name: kasa-collector-config
@@ -328,7 +328,7 @@ For a debug run, start the collector in the foreground with verbose, readable lo
 ```bash
 docker run -it --rm --network host --env-file .env.prod \
   -e KASA_COLLECTOR_LOG_LEVEL_KASA_COLLECTOR=DEBUG -e LOG_FORMAT=text \
-  ghcr.io/luxardolabs/kasa-collector:2026.12.0
+  ghcr.io/luxardolabs/kasa-collector:2026.12.1
 ```
 
 ## See also
