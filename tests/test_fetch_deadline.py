@@ -31,7 +31,10 @@ def _strip(outlets, read_seconds=0.0):
 
     async def query(request):
         await asyncio.sleep(read_seconds)
-        return {"emeter": {"get_realtime": dict(reading)}}
+        return {
+            "system": {"get_sysinfo": {"deviceId": "STRIP1"}},
+            "emeter": {"get_realtime": dict(reading)},
+        }
 
     from kasa.iot import IotStrip
 
@@ -74,7 +77,7 @@ async def test_a_write_after_a_slow_read_gets_its_own_budget():
     await p._fetch_counted(
         p.fetch_and_store_emeter_data,
         "10.0.0.9",
-        _strip(3, read_seconds=0.2),
+        _strip(3, read_seconds=0.15),
         outcome,
         "emeter fetch",
         1,

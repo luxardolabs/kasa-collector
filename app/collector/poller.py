@@ -145,7 +145,7 @@ def _storable_reading(
     fields = emeter_fields(realtime, legacy_units=legacy_units)
     if all(key in _STATUS_KEYS for key in fields):
         raise ValueError(
-            f"no storable measurement in emeter reading {dict(realtime)!r}"
+            f"no storable measurement in emeter reading {dict(realtime)!r:.200}"
         )
     return fields
 
@@ -774,10 +774,9 @@ class Poller:
         async with DeviceContext(device, ip, "emeter fetch"):
             readings: list[EmeterStatus] | None = None
             if isinstance(device, IotDevice):
-                if isinstance(device, IotStrip) or device.has_emeter:
-                    readings = await with_configured_login(
-                        device, partial(read_energy, device)
-                    )
+                readings = await with_configured_login(
+                    device, partial(read_energy, device)
+                )
             else:
                 await with_configured_login(device, device.update)
             if isinstance(device, IotStrip) or has_outlet_energy(device):

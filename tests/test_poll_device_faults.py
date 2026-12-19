@@ -333,10 +333,9 @@ async def test_a_smart_strip_is_not_locked_out_by_a_replaced_login(make_bench):
     assert [(await bench.poll())["ok"] for _ in range(3)] == [1, 1, 1]
 
 
-async def test_a_strip_costs_one_request_per_outlet(make_bench):
+async def test_a_strip_costs_one_request_and_one_per_outlet(make_bench):
     bench = await make_bench("strip")
     requests = []
     bench.bend(lambda request, _reply: requests.append(request))
     assert (await bench.poll())["ok"] == 1
-    assert len(requests) == 6
-    assert [set(r) for r in requests] == [{"context", "emeter"}] * 6
+    assert [set(r) for r in requests] == [{"system"}] + [{"context", "emeter"}] * 6
