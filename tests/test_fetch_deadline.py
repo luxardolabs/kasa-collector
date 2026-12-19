@@ -21,15 +21,13 @@ def _no_dns(monkeypatch):
         return "strip.lan"
 
     monkeypatch.setattr("app.collector.poller.get_hostname_cached", hostname)
+    monkeypatch.setattr("app.collector.utils.get_hostname_cached", hostname)
 
 
 def _strip(outlets, read_seconds=0.0):
     reading = EmeterStatus(
         {"current_ma": 10, "voltage_mv": 230000, "power_mw": 500, "total_wh": 7}
     )
-
-    async def update():
-        await asyncio.sleep(read_seconds)
 
     from kasa.iot import IotStrip
 
@@ -38,9 +36,12 @@ def _strip(outlets, read_seconds=0.0):
         emeter_realtime = reading
         alias = "Strip"
         children = [
-            SimpleNamespace(alias=f"Outlet {i}", emeter_realtime=reading, update=update)
+            SimpleNamespace(alias=f"Outlet {i}", emeter_realtime=reading)
             for i in range(outlets)
         ]
+
+        async def update(self, update_children=True):
+            await asyncio.sleep(read_seconds)
 
     return object.__new__(Strip)
 
@@ -66,9 +67,9 @@ async def test_a_write_after_a_slow_read_gets_its_own_budget():
     outcome = {"ok": 0, "failed": 0, "write_failed": 0}
 
     await p._fetch_counted(
-        p.process_smart_strip_data,
+        p.fetch_and_store_emeter_data,
         "10.0.0.9",
-        _strip(3, read_seconds=0.2),
+        _strip(3, read_seconds=0.6),
         outcome,
         "emeter fetch",
         1,

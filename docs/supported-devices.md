@@ -29,6 +29,8 @@ These have been verified directly:
 
 Other Kasa devices are commonly discovered automatically when they advertise the energy capability. If a device is supported by python-kasa but not listed here, it is worth trying.
 
+Some newer devices and firmware versions use an encryption called TPAP, which python-kasa cannot speak, so the collector cannot read them. Turning on third-party compatibility in the official app helps on some of them.
+
 ## Testing without hardware
 
 Kasa Collector ships a hardware-free end-to-end harness (`make test-e2e`) built on fake device emulators: `harness/fake_kasa.py` speaks the real IOT protocol over UDP/TCP, and `harness/fake_smart.py` a SMART power strip over KLAP v2 (discovery on UDP 20002, login and encrypted requests over HTTP). python-kasa builds genuine device objects from both and reads live emeter data.
@@ -43,4 +45,4 @@ The SMART emulator is a P316M-style strip with six outlets that each measure the
 
 ## Compatibility reference
 
-The underlying library is python-kasa `0.12.x` (`>=0.12.0`). For the authoritative and continually updated list of supported models and protocols, consult the [python-kasa supported devices documentation](https://github.com/python-kasa/python-kasa).
+The underlying library is python-kasa `0.13.x` (`>=0.13.0`). For the authoritative and continually updated list of supported models and protocols, consult the [python-kasa supported devices documentation](https://github.com/python-kasa/python-kasa).

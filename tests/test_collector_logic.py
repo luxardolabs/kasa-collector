@@ -672,9 +672,8 @@ class TestBadReadingsAreNotStorageFailures:
     async def test_an_outlet_that_does_not_answer_writes_nothing_once(
         self, monkeypatch, kind
     ):
-        # The strip answered, one outlet did not: a device failure, counted once.
-        # Nothing of the strip is written (no partial strip), the fetch is not re-run
-        # (which would re-write the strip's points), and the strip stays reachable.
+        # A strip's update() reads every outlet, so one that does not answer fails it: a
+        # device failure, counted once. Nothing of the strip is written (no partial strip).
         from kasa.exceptions import _ConnectionError
 
         import app.collector.poller as poller_mod
@@ -710,7 +709,8 @@ class TestBadReadingsAreNotStorageFailures:
             children = [Outlet()]
 
             async def update(self):
-                return None
+                for outlet in self.children:
+                    await outlet.update()
 
         monkeypatch.setattr(poller_mod, "IotStrip", Strip)
         monkeypatch.setattr(utils_mod, "get_hostname_cached", hostname)
@@ -735,7 +735,7 @@ class TestBadReadingsAreNotStorageFailures:
             15,
         )
         assert outcome == {"ok": 0, "failed": 1, "write_failed": 0}
-        assert written == [] and updates == ["Lamp"] and reached == ["10.0.0.9"]
+        assert written == [] and set(updates) == {"Lamp"} and reached == []
 
     async def test_a_reading_with_no_storable_field_is_not_ok(self):
         # Every field NaN: nothing would be written, which must not count as a

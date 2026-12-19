@@ -172,6 +172,37 @@ async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch):
         connected = await KasaAPI.get_device("127.0.0.1", USERNAME, PASSWORD)
         assert type(connected).__name__ == "IotStrip"
         assert len(connected.children) == 6
+
+        # One poll reads each outlet's emeter once, fresh, and stores every outlet:
+        # python-kasa splits each read into several KLAP requests, so a second read of
+        # the same outlet costs a real strip seconds of its cycle.
+        reads: list[str] = []
+        real_handle = fake.IOT.handle
+
+        def handle(request):
+            if "get_realtime" in request.get("emeter", {}):
+                reads.extend(request.get("context", {}).get("child_ids", []))
+            return real_handle(request)
+
+        async def hostname(ip):
+            return "strip.lan"
+
+        written: list[dict] = []
+
+        async def store(data):
+            written.extend(data.values())
+            return True
+
+        monkeypatch.setattr(fake.IOT, "handle", handle)
+        monkeypatch.setattr("app.collector.poller.get_hostname_cached", hostname)
+        monkeypatch.setattr("app.collector.utils.get_hostname_cached", hostname)
+        poller = object.__new__(Poller)
+        poller.logger = logging.getLogger("test")
+        poller.storage = emeter_storage(store)
+        for cycle in (1, 2):
+            assert await poller.fetch_and_store_emeter_data("127.0.0.1", connected)
+            assert len(reads) == 6 * cycle and len(set(reads)) == 6
+            assert len(written) == 7 * cycle  # the strip's total and its six outlets
         await connected.disconnect()
     finally:
         server.cancel()

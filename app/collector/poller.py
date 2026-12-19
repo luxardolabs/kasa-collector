@@ -63,7 +63,7 @@ _EMETER_FIELDS = {
 
 class UnstorableReading(Exception):
     """A device answered, but its reading could not be read in full or turned into
-    points (a strip outlet that did not answer, a malformed payload).
+    points (a malformed payload, an emeter it lost).
 
     A device fault, not a storage one: `_fetch_counted` counts it as `failed`, never as
     `write_failed`, and the device still counts as reachable. It is never retried.
@@ -793,9 +793,9 @@ class Poller:
         Args:
             ip: IP address of the power strip.
             smart_strip: An IOT strip (HS300), or a SMART strip whose outlets measure
-                their own energy (P316M). An IOT outlet is read with its own update(),
-                in the IOT strip's units; a SMART strip's update() already read every
-                outlet, and its total is written only when the strip measures one.
+                their own energy (P316M), just updated: its update() read every
+                outlet. An IOT outlet's reading is in the IOT strip's units; a SMART
+                strip's total is written only when the strip measures one.
 
         Collects data from:
         1. Parent strip device (aggregate data)
@@ -805,14 +805,14 @@ class Poller:
         tagging to identify it as part of the parent strip. This allows
         for both aggregate and per-plug analysis in Grafana.
         """
-        # Every outlet is read and every reading converted BEFORE anything is written,
-        # and nothing here is retried: a re-run would write the strip's points again.
-        # An IOT strip is read in full or not at all: an outlet that does not answer,
-        # or a malformed payload, is a device fault (UnstorableReading: counted once,
-        # the strip still reachable) and leaves no partly-written strip behind. A SMART
-        # strip read every outlet in one update(), and python-kasa keeps one outlet's
-        # energy error on that outlet (for its retry backoff, or for good once it gives
-        # up on the module): that outlet is left out, and the rest are written.
+        # Every reading is converted BEFORE anything is written, and nothing here is
+        # retried: a re-run would write the strip's points again. An IOT strip is read in
+        # full or not at all: an outlet that does not answer fails the strip's update(),
+        # before this runs, and a malformed payload is a device fault (UnstorableReading:
+        # counted once, the strip still reachable); neither leaves a partly-written strip
+        # behind. On a SMART strip python-kasa keeps one outlet's energy error on that
+        # outlet (for its retry backoff, or for good once it gives up on the module):
+        # that outlet is left out, and the rest are written.
         try:
             dns_name = await get_hostname_cached(ip)
             # The strip's id and each outlet's position are read off the strip as
@@ -837,7 +837,6 @@ class Poller:
             for index, child in enumerate(smart_strip.children, start=1):
                 reading: dict[str, int] | None
                 if iot:
-                    await child.update()
                     reading = self._reading(child, iot)
                     plug_id = index
                 else:
