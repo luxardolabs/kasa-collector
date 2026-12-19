@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from app.health import liveness
-from harness import liveness as fake_liveness
+from app.health import alive_file, liveness
+from harness import liveness as fake
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "Dockerfile"
@@ -76,11 +76,14 @@ def test_the_runtime_user_owns_only_the_output_directory() -> None:
 
 
 @pytest.mark.parametrize(
-    ("dockerfile", "publisher"),
-    [(DOCKERFILE, liveness), (ROOT / "harness" / "Dockerfile", fake_liveness)],
+    ("dockerfile", "alive", "interval"),
+    [
+        (DOCKERFILE, alive_file.ALIVE_FILE, liveness.INTERVAL_SECONDS),
+        (ROOT / "harness" / "Dockerfile", fake.ALIVE_FILE, fake.INTERVAL_SECONDS),
+    ],
 )
 def test_the_healthcheck_reads_the_file_the_process_touches(
-    dockerfile: Path, publisher
+    dockerfile: Path, alive: Path, interval: int
 ) -> None:
     """The probe names a path and a limit; the process names a path and an interval. Apart,
     every container reads unhealthy, or a dead one healthy."""
@@ -89,8 +92,8 @@ def test_the_healthcheck_reads_the_file_the_process_touches(
     assert check, f"{dockerfile} has no exec-form HEALTHCHECK"
     *probe, path, limit = json.loads(check[1])
     assert probe == ["python", "-I", "-S", "/app/scripts/healthcheck.py", "alive"]
-    assert path == str(publisher.ALIVE_FILE)
-    assert int(limit) >= 2 * publisher.INTERVAL_SECONDS
+    assert path == str(alive)
+    assert int(limit) >= 2 * interval
 
 
 def test_compose_leaves_the_collectors_healthcheck_to_its_image() -> None:

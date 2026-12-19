@@ -302,6 +302,7 @@ Secret scanning is fleet-owned too: there is no local `.gitleaks.toml` (luxlint'
 - `app/core/logging_config.py` - the fleet's one logging setup (`luxarch --emit logging`, never hand-edited): JSON lines on stdout, `LOG_FORMAT=text` for local runs; `app/main.py`'s `configure_app_logging()` installs it with the per-component `KASA_COLLECTOR_LOG_LEVEL_*` levels
 - `app/storage/sysinfo_fields.py` - one InfluxDB field type per sysinfo key, and the keys never written (coordinates, ssid, bssid, lnk_on)
 - `app/health/check.py` - the health verdict (fresh heartbeat, written by this run)
+- `app/health/alive_file.py` - that file's path; importing it removes the last run's, so `app/main.py` imports it first
 - `app/health/liveness.py` - publishes that verdict to `/tmp/alive`, which the HEALTHCHECK reads
 - `app/health/heartbeat.py` - the heartbeat each storing cycle writes, which the health check reads
 - `Makefile` / `VERSION` / `pyproject.toml` - Fleet build, versioning, deps + tooling

@@ -319,7 +319,7 @@ Point the collector at the same server with the `KASA_COLLECTOR_INFLUXDB_*` vari
 
 **`ZoneInfoNotFoundError` on device update** — the runtime image installs `tzdata` + `tzdata-legacy` so `python-kasa` can resolve legacy POSIX timezone names (e.g. `PST8PDT`, `CST6CDT`) from TP-Link's timezone index. If you build a custom image, keep both packages.
 
-**Health check failing** — usually no recent data. Check the fetch intervals and `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE`, and inspect `docker inspect kasa-collector | jq '.[0].State.Health.Log[-1].Output'`.
+**Health check failing** — usually no recent data. Check the fetch intervals and `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE`, and run `docker exec kasa-collector python -m app.health.check` for the reason (the collector's log carries it too, on its `Health:` lines). The container needs a writable `/tmp`: with `--read-only`, add `--tmpfs /tmp`.
 
 **Dashboards empty on your own Grafana** — almost always the missing v1 DBRP mapping or a non-InfluxQL datasource; see [Using your own external InfluxDB 2.x](#using-your-own-external-influxdb-2x) and [grafana-dashboards.md](grafana-dashboards.md).
 

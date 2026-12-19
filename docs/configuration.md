@@ -108,7 +108,7 @@ The compose stacks mount `/app/output` from a named volume, `kasa_collector_outp
 | `KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE` | `120`                           | Seconds since the last successful collection before the Docker health check reports unhealthy. Never less than twice `KASA_COLLECTOR_DATA_FETCH_INTERVAL`: a lower value is raised to that, with a warning, and the default rises with a long fetch interval. |
 | `KASA_COLLECTOR_HEARTBEAT_FILE`       | `/tmp/kasa-collector.heartbeat` | Where the collector records each cycle that stored data, for the health check. Keep it inside the container, never on the output mount, and under `/tmp`, which the collector's user can write.                                                               |
 
-The health check needs no web server. It is healthy only on a fresh heartbeat written by the container's current process, whether or not file output is on. The collector judges that itself every 10 seconds and touches `/tmp/alive` while it holds; the image's `HEALTHCHECK` (`scripts/healthcheck.py`) passes while that file is at most 30 seconds old. `python -m app.health.check` prints the same verdict with its reason.
+The health check needs no web server. It is healthy only on a fresh heartbeat written by the container's current process, whether or not file output is on. The collector judges that itself every 10 seconds and touches `/tmp/alive` while it holds; the image's `HEALTHCHECK` (`scripts/healthcheck.py`) passes while that file is at most 30 seconds old. So the container needs a writable `/tmp`, wherever the heartbeat is kept: with a read-only root, add `--tmpfs /tmp`. `python -m app.health.check` prints the same verdict with its reason.
 
 ## Timezone
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.health import heartbeat, liveness
+from app.health import alive_file, heartbeat, liveness
 
 
 def _run_check(tmp_path, **env):
@@ -182,7 +182,7 @@ class TestLivenessFile:
     @pytest.fixture(autouse=True)
     def files(self, tmp_path, monkeypatch):
         self.alive = tmp_path / "alive"
-        monkeypatch.setattr(liveness, "ALIVE_FILE", self.alive)
+        monkeypatch.setattr(alive_file, "ALIVE_FILE", self.alive)
         monkeypatch.setattr(heartbeat, "HEARTBEAT_FILE", str(tmp_path / "heartbeat"))
 
     def _probe(self) -> int:
@@ -218,17 +218,56 @@ class TestLivenessFile:
         os.utime(self.alive, (then, then))
         assert self._probe() == 1
 
-    def test_an_unwritable_location_never_raises(self, tmp_path, monkeypatch, caplog):
-        monkeypatch.setattr(liveness, "ALIVE_FILE", tmp_path / "no" / "dir" / "alive")
+    def test_an_unwritable_tmp_is_a_verdict_with_its_reason(
+        self, tmp_path, monkeypatch
+    ):
+        """Nothing raises, and the collector's log agrees with what the probe will say."""
+        missing = tmp_path / "no" / "dir" / "alive"
+        monkeypatch.setattr(alive_file, "ALIVE_FILE", missing)
         heartbeat.beat()
-        liveness.publish()
-        assert "liveness" in caplog.text
+        healthy, message = liveness.publish()
+        assert not healthy
+        assert f"{missing} cannot be written" in message
+
+    def test_the_last_runs_file_is_gone_before_the_slow_imports(self):
+        """Docker probes seconds after a restart, while a slow board is still importing:
+        with every import after the first one failing, the file must already be removed."""
+        code = (
+            "import pathlib, sys\n"
+            "alive = pathlib.Path('/tmp/alive'); alive.touch()\n"
+            "sys.modules['asyncio'] = None\n"
+            "try:\n    import app.main\nexcept ImportError:\n    pass\n"
+            "else:\n    sys.exit('app.main imported without asyncio')\n"
+            "sys.exit(1 if alive.exists() else 0)\n"
+        )
+        assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+    async def test_a_verdict_needs_no_thread(self, monkeypatch):
+        """Name lookups can fill the default thread pool, and a thread may fail to start."""
+
+        async def no_threads(*_args):
+            raise RuntimeError("can't start new thread")
+
+        monkeypatch.setattr(asyncio, "to_thread", no_threads)
+        heartbeat.beat()
+        task = asyncio.create_task(liveness.keep_publishing())
+        await asyncio.sleep(0.05)
+        assert self.alive.exists()
+        assert not task.done()
+        task.cancel()
 
     async def test_each_change_of_verdict_is_logged_once_with_its_reason(
         self, monkeypatch, caplog
     ):
         verdicts = iter(
-            [(False, "none yet"), (True, "ok"), (True, "ok"), (False, "stale")]
+            [
+                (False, "none yet"),
+                (False, "no /tmp"),
+                (True, "ok 1s ago"),
+                (True, "ok 9s ago"),
+                (False, "stale 121s"),
+                (False, "stale 131s"),
+            ]
         )
 
         async def no_wait(_seconds):
@@ -246,28 +285,27 @@ class TestLivenessFile:
             await liveness.keep_publishing()
         assert [r.getMessage() for r in caplog.records if "Health:" in r.message] == [
             "Health: not healthy yet (none yet)",
-            "Health: healthy (ok)",
-            "Health: unhealthy (stale)",
+            "Health: unhealthy (no /tmp)",
+            "Health: healthy (ok 1s ago)",
+            "Health: unhealthy (stale 121s)",
         ]
 
     async def test_the_collector_publishes_from_start_to_shutdown(self, monkeypatch):
-        """main() drops the last run's file first, publishes while it runs, and stops."""
+        """main() publishes while it runs, stops, and leaves no file for the next run."""
         from app import main as main_mod
 
-        self.alive.touch()
         seen = []
 
         class _Collector:
             async def start(self):
-                seen.append(self_test.alive.exists())
                 heartbeat.beat()
                 await asyncio.sleep(0.05)
-                seen.append(len(_publishers()))
+                seen.append((self_test.alive.exists(), len(_publishers())))
                 raise asyncio.CancelledError
 
             async def shutdown(self):
                 await asyncio.sleep(0)
-                seen.append(len(_publishers()))
+                seen.append((self_test.alive.exists(), len(_publishers())))
 
         def _publishers():
             return [
@@ -279,9 +317,7 @@ class TestLivenessFile:
         self_test = self
         monkeypatch.setattr(main_mod, "KasaCollector", _Collector)
         await main_mod.main()
-        assert seen[:2] == [False, 1]
-        await asyncio.sleep(0.05)
-        assert _publishers() == []
+        assert seen == [(True, 1), (False, 0)]
 
 
 class _StopLoop(Exception):

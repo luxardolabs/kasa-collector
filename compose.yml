@@ -9,7 +9,7 @@ name: kasa-collector
 #
 #   docker compose --env-file .env.prod up -d     # collector -> your external InfluxDB
 #   docker compose --env-file .env.dev  up -d     # + bundled InfluxDB & Grafana
-#   docker compose --env-file .env.demo up -d     # fake devices + bundled stack, no hardware
+#   make demo-up                                  # fake devices + bundled stack, no hardware
 #   make test-e2e                                 # hardware-free end-to-end, self-tearing-down
 #
 # Each env file selects its stack with COMPOSE_PROFILES:
@@ -49,7 +49,8 @@ name: kasa-collector
 # `make harness-build`, `make test-e2e`) and referenced here by an IMMUTABLE tag — the
 # real collector runs `:sha-<commit>` (dev) or `:<version>` (prod), never `:dev`/`:latest`;
 # the hardware-free stacks run bare local verification images on this checkout's own tag
-# (`TEST_TAG`, which make exports: start those stacks through make).
+# (`TEST_TAG`, which make exports: start those stacks through make). Compose run by hand on
+# another stack warns that TEST_TAG is not set; nothing it starts uses it.
 #
 # Real `.env.dev` / `.env.prod` are gitignored (TAG/REGISTRY/ports/secrets);
 # `.env.example` is the committed template and `.env.demo` ships public defaults.

@@ -18,6 +18,11 @@ Key Features:
     - Support for both smart plugs and power strips
 """
 
+# First, before the slow imports: importing it removes the last run's liveness file.
+from app.health import alive_file
+
+# isort: split
+
 import asyncio
 import hashlib
 import json
@@ -548,8 +553,6 @@ async def main() -> None:
         except NotImplementedError:  # some platforms (e.g. Windows)
             logger.warning("No graceful shutdown on %s on this platform", sig.name)
 
-    # The last run's liveness file must not answer the health check for this one.
-    liveness.forget()
     liveness_task = asyncio.create_task(liveness.keep_publishing())
     try:
         await collector.start()
@@ -560,6 +563,7 @@ async def main() -> None:
     finally:
         logger.info("Received shutdown signal. Shutting down gracefully...")
         liveness_task.cancel()
+        alive_file.forget()
         await collector.shutdown()
 
 

@@ -106,8 +106,10 @@ echo "✓ the runtime user owns only /app/output; its code and venv are read-onl
 # The image's own HEALTHCHECK, as Docker runs it: healthy while this run stores data, on the
 # collector and on every fake device.
 not_healthy() {
-  local c
-  for c in $($DC ps -q); do
+  local c ids
+  ids="$($DC ps -aq)"
+  [ -n "$ids" ] || { echo "no containers listed"; return 0; }
+  for c in $ids; do
     docker inspect -f '{{.Name}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c"
   done | grep -v ' healthy$' || true
 }
