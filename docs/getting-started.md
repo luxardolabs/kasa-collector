@@ -38,7 +38,7 @@ Same self-contained InfluxDB and Grafana as the demo, but the collector uses hos
 
 ```bash
 cp .env.example .env.local
-# in .env.local: REGISTRY=ghcr.io, TAG=<a released version> (e.g. 2026.11.1), ENV_FILE=.env.local,
+# in .env.local: REGISTRY=ghcr.io, TAG=<a released version> (e.g. 2026.12.0), ENV_FILE=.env.local,
 # KASA_COLLECTOR_INFLUXDB_URL=http://localhost:8086, and secrets of your own for
 # INFLUX_PASSWORD, GRAFANA_PASSWORD, GRAFANA_INFLUX_PASSWORD (Grafana's read-only InfluxDB
 # sign-in, 8 to 72 characters) and INFLUX_TOKEN (the InfluxDB operator token; put the same value in
