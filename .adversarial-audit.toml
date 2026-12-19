@@ -4,6 +4,8 @@
 [profile]
 written = "2026-10-24"
 commit = "d1a4867e26add63f6c5f888fd5f0c62fa33622ba"
+# One household runs it; the collector is the only writer of its series.
+scale = { users = 1, concurrent_writers = 1 }
 crown_jewels = [
   "the TP-Link cloud account credentials (KASA_COLLECTOR_TPLINK_USERNAME/PASSWORD): one account controls every plug and strip in the home",
   "the InfluxDB token (KASA_COLLECTOR_INFLUXDB_TOKEN): write access to the bucket, often a shared InfluxDB holding other data",

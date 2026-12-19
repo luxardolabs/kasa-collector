@@ -33,6 +33,7 @@ from kasa.iot import IotDevice, IotStrip
 from kasa.smart import SmartDevice
 
 from app.collector.dns_cache import get_hostname_cached
+from app.collector.kasa_compat import update_fresh
 from app.collector.utils import (
     DeviceContext,
     async_retry,
@@ -778,7 +779,12 @@ class Poller:
         device state is updated before reading emeter data.
         """
         async with DeviceContext(device, ip, "emeter fetch"):
-            await device.update()
+            try:
+                await update_fresh(device)
+            except KeyError as e:
+                # python-kasa reads the energy reply as it arrives: an error in place of
+                # the reading is a device that answered, with nothing to store.
+                raise UnstorableReading(f"{ip} sent no energy reading: {e}") from e
             if isinstance(device, IotStrip) or has_outlet_energy(device):
                 return await self.process_smart_strip_data(ip, device)
             if device.has_emeter:
@@ -1008,7 +1014,9 @@ class Poller:
         including hostname and alias.
         """
         async with DeviceContext(device, ip, "sysinfo fetch") as ctx:
-            await device.update()
+            # Only the device's own sysinfo is stored, and an emeter poll of the same
+            # strip waits for this one's requests.
+            await update_fresh(device, outlets=False)
             self.logger.debug(
                 "Fetched sysinfo for device %s: %s",
                 ip,
