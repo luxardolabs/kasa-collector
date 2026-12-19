@@ -1,10 +1,11 @@
 {
   "guard": "luxlint",
-  "guard_version": "0.84.0",
+  "guard_version": "0.88.0",
   "repo": "/repo",
   "source": [
     "app",
-    "harness"
+    "harness",
+    "scripts"
   ],
   "rules": [
     {
@@ -90,11 +91,11 @@
     {
       "rule": "lint.eslint",
       "status": "INERT",
-      "since": "0.18.0",
+      "since": "0.85.0",
       "violations": 0,
       "sites": [],
       "deferred": false,
-      "inert_reason": "no JavaScript to lint: no `[js]` block declares any (lint.js_declared reds first-party app JS left undeclared)"
+      "inert_reason": "nothing to lint: no `[js]` block declares JavaScript and no first-party TypeScript (.ts/.tsx/.mts/.cts) is tracked (lint.js_declared reds first-party app JS left undeclared)"
     },
     {
       "rule": "lint.js_declared",
@@ -207,6 +208,6 @@
     "INERT": 7
   },
   "mypy": "separate: `luxlint --mypy` ([mypy].baseline ratchet)",
-  "commit": "6a98c3891f4666c678e135449b90849b00bc6d37",
-  "generated_at": "2026-11-25T06:01:46Z"
+  "commit": "f4b08c5996e53c0e47eee7a7db68f3c395b84008",
+  "generated_at": "2026-12-19T04:12:18Z"
 }

@@ -1,12 +1,12 @@
 {
   "guard": "luxaudit",
-  "guard_version": "0.22.0",
+  "guard_version": "0.23.0",
   "repo": "/repo",
   "packages": 32,
   "source": "poetry.lock",
   "summary": {
     "PASS": 32,
-    "FAIL": 0,
+    "FAIL": 10,
     "XFAIL": 0
   },
   "vulnerable": [],
@@ -23,7 +23,108 @@
     "inert_reason": "",
     "error": "",
     "not_released": [],
-    "vulnerable": [],
+    "vulnerable": [
+      {
+        "package": "libc-bin",
+        "installed": "2.41-12+deb13u5",
+        "vuln_id": "CVE-2026-136270",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "2.41-12+deb13u6"
+      },
+      {
+        "package": "libc6",
+        "installed": "2.41-12+deb13u5",
+        "vuln_id": "CVE-2026-136270",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "2.41-12+deb13u6"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "libssl3t64",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "login.defs",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "1:4.17.5-0+deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-107494",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "installed": "3.5.9-1~deb13u1",
+        "vuln_id": "CVE-2026-124709",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "3.5.10-1~deb13u1"
+      },
+      {
+        "package": "passwd",
+        "installed": "1:4.17.4-2",
+        "vuln_id": "CVE-2026-150246",
+        "severity": "HIGH",
+        "layer": "os",
+        "path": "",
+        "image": "luxardolabs/kasa-collector:2026.11.1",
+        "fix": "1:4.17.5-0+deb13u1"
+      }
+    ],
     "deferred": []
   },
   "ignore_rows": {
@@ -31,6 +132,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "6a98c3891f4666c678e135449b90849b00bc6d37",
-  "generated_at": "2026-11-25T06:01:46Z"
+  "commit": "f4b08c5996e53c0e47eee7a7db68f3c395b84008",
+  "generated_at": "2026-12-19T04:12:18Z"
 }
