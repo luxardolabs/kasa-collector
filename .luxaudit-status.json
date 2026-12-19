@@ -6,8 +6,9 @@
   "source": "poetry.lock",
   "summary": {
     "PASS": 32,
-    "FAIL": 10,
-    "XFAIL": 0
+    "FAIL": 0,
+    "XFAIL": 0,
+    "INERT": 1
   },
   "vulnerable": [],
   "deferred": [],
@@ -18,113 +19,14 @@
   "by_public_version": [],
   "warnings": [],
   "image": {
-    "ref": "luxardolabs/kasa-collector:2026.11.1",
-    "inert": false,
-    "inert_reason": "",
+    "ref": "luxardolabs/kasa-collector:2026.12.0",
+    "inert": true,
+    "inert_reason": "luxardolabs/kasa-collector:2026.12.0: not in the registry, so nothing was released at this VERSION. A deploy that pins `:sha-\u2026` is not visible from the mount; name it in `[image] refs`",
     "error": "",
-    "not_released": [],
-    "vulnerable": [
-      {
-        "package": "libc-bin",
-        "installed": "2.41-12+deb13u5",
-        "vuln_id": "CVE-2026-136270",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "2.41-12+deb13u6"
-      },
-      {
-        "package": "libc6",
-        "installed": "2.41-12+deb13u5",
-        "vuln_id": "CVE-2026-136270",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "2.41-12+deb13u6"
-      },
-      {
-        "package": "libssl3t64",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-107494",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "libssl3t64",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-124709",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "login.defs",
-        "installed": "1:4.17.4-2",
-        "vuln_id": "CVE-2026-150246",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "1:4.17.5-0+deb13u1"
-      },
-      {
-        "package": "openssl",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-107494",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "openssl",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-124709",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "openssl-provider-legacy",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-107494",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "openssl-provider-legacy",
-        "installed": "3.5.9-1~deb13u1",
-        "vuln_id": "CVE-2026-124709",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "3.5.10-1~deb13u1"
-      },
-      {
-        "package": "passwd",
-        "installed": "1:4.17.4-2",
-        "vuln_id": "CVE-2026-150246",
-        "severity": "HIGH",
-        "layer": "os",
-        "path": "",
-        "image": "luxardolabs/kasa-collector:2026.11.1",
-        "fix": "1:4.17.5-0+deb13u1"
-      }
+    "not_released": [
+      "luxardolabs/kasa-collector:2026.12.0"
     ],
+    "vulnerable": [],
     "deferred": []
   },
   "ignore_rows": {
@@ -132,6 +34,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "f4b08c5996e53c0e47eee7a7db68f3c395b84008",
-  "generated_at": "2026-12-19T04:12:18Z"
+  "commit": "1f6193817b95db331c8a9b63b2546b12e418d2e1",
+  "generated_at": "2026-12-19T08:51:03Z"
 }
