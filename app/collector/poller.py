@@ -22,9 +22,10 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Protocol
 
 from kasa import Device, Module
@@ -33,7 +34,8 @@ from kasa.iot import IotDevice, IotStrip
 from kasa.smart import SmartDevice
 
 from app.collector.dns_cache import get_hostname_cached
-from app.collector.kasa_compat import update_fresh
+from app.collector.iot_energy import UnstorableReading, read_energy, strip_total
+from app.collector.kasa_compat import with_configured_login
 from app.collector.utils import (
     DeviceContext,
     async_retry,
@@ -60,15 +62,6 @@ _EMETER_FIELDS = {
     "power_mw": "power",
     "total_wh": "total",
 }
-
-
-class UnstorableReading(Exception):
-    """A device answered, but its reading could not be read in full or turned into
-    points (a malformed payload, an emeter it lost).
-
-    A device fault, not a storage one: `_fetch_counted` counts it as `failed`, never as
-    `write_failed`, and the device still counts as reachable. It is never retried.
-    """
 
 
 _INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
@@ -775,33 +768,42 @@ class Poller:
         Decorated with async_retry for automatic retry on failure.
         Handles both single devices and smart strips with child plugs.
 
-        Uses DeviceContext for proper connection management and ensures
-        device state is updated before reading emeter data.
+        Uses DeviceContext for proper connection management. An IOT device is asked for
+        its live reading alone; a SMART device's comes with its update().
         """
         async with DeviceContext(device, ip, "emeter fetch"):
-            try:
-                await update_fresh(device)
-            except KeyError as e:
-                # python-kasa reads the energy reply as it arrives: an error in place of
-                # the reading is a device that answered, with nothing to store.
-                raise UnstorableReading(f"{ip} sent no energy reading: {e}") from e
+            readings: list[EmeterStatus] | None = None
+            if isinstance(device, IotDevice):
+                if isinstance(device, IotStrip) or device.has_emeter:
+                    readings = await with_configured_login(
+                        device, partial(read_energy, device)
+                    )
+            else:
+                await with_configured_login(device, device.update)
             if isinstance(device, IotStrip) or has_outlet_energy(device):
-                return await self.process_smart_strip_data(ip, device)
+                return await self.process_smart_strip_data(ip, device, readings)
             if device.has_emeter:
-                return await self.process_device_data(ip, device)
+                return await self.process_device_data(
+                    ip, device, readings[0] if readings else None
+                )
             # Only emeter devices are polled here, so this one answered without the
             # emeter it had: nothing was stored, and the cycle must not count it so.
             raise UnstorableReading(f"{ip} no longer reports an emeter")
 
-    async def process_smart_strip_data(self, ip: str, smart_strip: Device) -> bool:
+    async def process_smart_strip_data(
+        self,
+        ip: str,
+        smart_strip: Device,
+        readings: Sequence[EmeterStatus] | None = None,
+    ) -> bool:
         """Process energy data for power strip and all child plugs.
 
         Args:
             ip: IP address of the power strip.
             smart_strip: An IOT strip (HS300), or a SMART strip whose outlets measure
-                their own energy (P316M), just updated: its update() read every
-                outlet. An IOT outlet's reading is in the IOT strip's units; a SMART
+                their own energy (P316M), whose update() read every outlet. A SMART
                 strip's total is written only when the strip measures one.
+            readings: Each outlet's live reading, in order, for an IOT strip.
 
         Collects data from:
         1. Parent strip device (aggregate data)
@@ -812,13 +814,12 @@ class Poller:
         for both aggregate and per-plug analysis in Grafana.
         """
         # Every reading is converted BEFORE anything is written, and nothing here is
-        # retried: a re-run would write the strip's points again. An IOT strip is read in
-        # full or not at all: an outlet that does not answer fails the strip's update(),
-        # before this runs, and a malformed payload is a device fault (UnstorableReading:
-        # counted once, the strip still reachable); neither leaves a partly-written strip
-        # behind. On a SMART strip python-kasa keeps one outlet's energy error on that
-        # outlet (for its retry backoff, or for good once it gives up on the module):
-        # that outlet is left out, and the rest are written.
+        # retried: a re-run would write the strip's points again. An IOT strip is stored
+        # in full or not at all: a malformed payload is a device fault (UnstorableReading:
+        # counted once, the strip still reachable) and leaves no partly-written strip
+        # behind. A SMART strip read every outlet in one update(), and python-kasa keeps one outlet's
+        # energy error on that outlet (for its retry backoff, or for good once it gives
+        # up on the module): that outlet is left out, and the rest are written.
         try:
             dns_name = await get_hostname_cached(ip)
             # The strip's id and each outlet's position are read off the strip as
@@ -831,7 +832,11 @@ class Poller:
             if iot or smart_strip.has_emeter:
                 totals.append(
                     {
-                        "emeter": self._reading(smart_strip, iot),
+                        "emeter": self._reading(
+                            smart_strip,
+                            iot,
+                            strip_total(readings) if readings else None,
+                        ),
                         "alias": strip_name,
                         "device_id": device_id,
                         "dns_name": dns_name,
@@ -843,7 +848,9 @@ class Poller:
             for index, child in enumerate(smart_strip.children, start=1):
                 reading: dict[str, int] | None
                 if iot:
-                    reading = self._reading(child, iot)
+                    reading = self._reading(
+                        child, iot, readings[index - 1] if readings else None
+                    )
                     plug_id = index
                 else:
                     if not child.has_emeter:
@@ -948,30 +955,33 @@ class Poller:
             return None
 
     @staticmethod
-    def _reading(device: Any, iot: bool) -> dict[str, int]:
+    def _reading(
+        device: Any, iot: bool, live: EmeterStatus | None = None
+    ) -> dict[str, int]:
         """One device's or outlet's storable emeter reading, SMART energy counters
-        included."""
-        reading = _storable_reading(energy_status(device), iot)
+        included: the ``live`` one when it was read on its own, else its update()'s."""
+        status = energy_status(device) if live is None else live
+        reading = _storable_reading(status, iot)
         if not iot:
             reading.update(smart_energy_fields(device))
         return reading
 
-    async def process_device_data(self, ip: str, device: Device) -> bool:
+    async def process_device_data(
+        self, ip: str, device: Device, live: EmeterStatus | None = None
+    ) -> bool:
         """Process energy data for a single smart plug.
 
         Args:
             ip: IP address of the device.
             device: Device object with emeter capability.
+            live: An IOT device's live reading.
 
         Writes the reading as integer milli-unit fields (`emeter_fields`) with
         device identification tags. Handles missing
         data gracefully with specific error types for debugging.
         """
         try:
-            is_iot = isinstance(device, IotDevice)
-            emeter_data = _storable_reading(energy_status(device), is_iot)
-            if not is_iot:
-                emeter_data.update(smart_energy_fields(device))
+            emeter_data = self._reading(device, isinstance(device, IotDevice), live)
             device_alias = device.alias if device.alias else device.host
             device_data = {
                 "emeter": emeter_data,
@@ -1014,9 +1024,12 @@ class Poller:
         including hostname and alias.
         """
         async with DeviceContext(device, ip, "sysinfo fetch") as ctx:
-            # Only the device's own sysinfo is stored, and an emeter poll of the same
-            # strip waits for this one's requests.
-            await update_fresh(device, outlets=False)
+            # Only the device's own sysinfo is stored, so an IOT strip's outlets, several
+            # requests each, are not read.
+            update = device.update
+            if isinstance(device, IotStrip):
+                update = partial(device.update, update_children=False)
+            await with_configured_login(device, update)
             self.logger.debug(
                 "Fetched sysinfo for device %s: %s",
                 ip,

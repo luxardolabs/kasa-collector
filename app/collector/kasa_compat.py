@@ -1,21 +1,14 @@
 """Local fixes for the python-kasa defects that cost the collector a device's readings.
 
+``with_configured_login`` covers a KLAP login that matches python-kasa's fallback (the
+account e-mail with Kasa's public setup password): it REPLACES the configured login in that
+client, which then never offers the account's password again. When a call to the device
+fails on a replaced login, the configured one is put back and the call made once more.
+
 ``reclass_strip_if_needed`` is TEMPORARY: delete it the moment upstream classifies IOT
 devices from sysinfo on the DISCOVERY path too. It vendors nothing: it rebuilds a
 mis-classed device after ``update()``, so an upstream fix makes it a no-op, and
 ``verify_still_needed()`` says so out loud at startup.
-
-``update_fresh`` updates a device so that what is read afterwards is this update's:
-
-- python-kasa merges each IOT reply over the last one, and stops asking for energy once a
-  reply carries an error for it, so a reading that did not arrive would be read again as
-  new. The last energy reading is dropped first: a missing one then fails the update.
-- A KLAP login that matches python-kasa's fallback (the account e-mail with Kasa's public
-  setup password) REPLACES the configured login in that client, which then never offers
-  the account's password again. When a device refuses the replaced login, the configured
-  one is put back and the update is tried once more.
-
-The re-class, in detail:
 
 The affected devices are HS300(US) hw 2.0 on firmware ``1.1.2 Build 241220``. That build
 removed the legacy XOR listener for KLAP-capable clients, reporting ``IOT.SMARTPLUGSWITCH``
@@ -36,9 +29,9 @@ children, so no per-outlet emeter. ``reclass_strip_if_needed()`` corrects that a
 
 import inspect
 import logging
-from functools import partial
+from collections.abc import Awaitable, Callable
 
-from kasa import AuthenticationError, Device, Discover, Module
+from kasa import Device, Discover, KasaException
 from kasa.iot import IotDevice, IotStrip
 from kasa.transports import KlapTransport
 
@@ -47,6 +40,37 @@ from kasa.transports import KlapTransport
 # verify_still_needed(), that the fix has become DEAD and should be deleted. A shim whose
 # announcements are filtered out by the default level is a shim nobody knows is there.
 logger = logging.getLogger("KasaCompat")
+
+
+def _replaced_login(device: Device) -> tuple[KlapTransport, bytes] | None:
+    """A KLAP client whose configured login another has replaced, and that login's hash."""
+    transport = getattr(getattr(device, "protocol", None), "_transport", None)
+    if not isinstance(transport, KlapTransport) or not transport._credentials:
+        return None
+    configured = transport.generate_auth_hash(transport._credentials)
+    return None if transport._local_auth_hash == configured else (transport, configured)
+
+
+async def with_configured_login[T](
+    device: Device, call: Callable[[], Awaitable[T]]
+) -> T:
+    """``call()``, made once more if it failed on a login that had replaced the configured.
+
+    Any python-kasa error counts: a SMART device's update() reports a refused login as a
+    missing response. The login is looked at before the call too: the device's other poll,
+    failing on it at the same time, may have put the configured one back already.
+    """
+    replaced = _replaced_login(device)
+    try:
+        return await call()
+    except KasaException as e:
+        replaced = _replaced_login(device) or replaced
+        if replaced is None:
+            raise
+        transport, configured = replaced
+        transport._local_auth_hash = configured
+        logger.info("%s: trying the configured login again after: %s", device.host, e)
+        return await call()
 
 
 async def reclass_strip_if_needed(device: Device) -> Device:
@@ -78,54 +102,6 @@ async def reclass_strip_if_needed(device: Device) -> Device:
     strip = IotStrip(device.host, protocol=device.protocol)
     await strip.update()
     return strip
-
-
-def _forget_energy(device: Device) -> None:
-    """Drop the last energy reading of an IOT device, or of each outlet of an IOT strip."""
-    if not isinstance(device, IotDevice):
-        return
-    for target in device.children if isinstance(device, IotStrip) else [device]:
-        # A new dict: an outlet that was never updated still shares its strip's.
-        if isinstance(target, IotDevice) and (
-            energy := target.modules.get(Module.Energy)
-        ):
-            target._last_update = {
-                key: value
-                for key, value in target._last_update.items()
-                if key != energy._module
-            }
-
-
-def _restore_login(device: Device) -> bool:
-    """Put the configured login back in a KLAP client; True when another had replaced it."""
-    transport = device.protocol._transport
-    if not isinstance(transport, KlapTransport) or not transport._credentials:
-        return False
-    configured = transport.generate_auth_hash(transport._credentials)
-    if transport._local_auth_hash == configured:
-        return False
-    transport._local_auth_hash = configured
-    return True
-
-
-async def update_fresh(device: Device, *, outlets: bool = True) -> None:
-    """``device.update()``, after which every energy reading is this update's.
-
-    With ``outlets`` False an IOT strip's outlets are not read, and keep the readings they
-    have: each outlet costs several requests, and the strip's own sysinfo needs none.
-    """
-    if not outlets and isinstance(device, IotStrip):
-        read = partial(device.update, update_children=False)
-    else:
-        _forget_energy(device)
-        read = device.update
-    try:
-        await read()
-    except AuthenticationError:
-        if not _restore_login(device):
-            raise
-        logger.info("%s refused its login; trying the configured one", device.host)
-        await read()
 
 
 def discovery_classes_from_family() -> bool:

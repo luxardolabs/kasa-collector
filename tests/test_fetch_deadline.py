@@ -29,6 +29,10 @@ def _strip(outlets, read_seconds=0.0):
         {"current_ma": 10, "voltage_mv": 230000, "power_mw": 500, "total_wh": 7}
     )
 
+    async def query(request):
+        await asyncio.sleep(read_seconds)
+        return {"emeter": {"get_realtime": dict(reading)}}
+
     from kasa.iot import IotStrip
 
     class Strip(IotStrip):
@@ -36,12 +40,13 @@ def _strip(outlets, read_seconds=0.0):
         emeter_realtime = reading
         alias = "Strip"
         children = [
-            SimpleNamespace(alias=f"Outlet {i}", emeter_realtime=reading)
+            SimpleNamespace(
+                alias=f"Outlet {i}", child_id=str(i), emeter_realtime=reading
+            )
             for i in range(outlets)
         ]
-
-        async def update(self, update_children=True):
-            await asyncio.sleep(read_seconds)
+        emeter_type = "emeter"
+        protocol = SimpleNamespace(query=query)
 
     return object.__new__(Strip)
 
@@ -69,7 +74,7 @@ async def test_a_write_after_a_slow_read_gets_its_own_budget():
     await p._fetch_counted(
         p.fetch_and_store_emeter_data,
         "10.0.0.9",
-        _strip(3, read_seconds=0.6),
+        _strip(3, read_seconds=0.2),
         outcome,
         "emeter fetch",
         1,

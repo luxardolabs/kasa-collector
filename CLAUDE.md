@@ -297,7 +297,8 @@ Secret scanning is fleet-owned too: there is no local `.gitleaks.toml` (luxlint'
 - `app/collector/kasa_api.py` - Device communication with transport cleanup
 - `app/collector/utils.py` - Shared utilities (retry decorator, device helpers)
 - `app/collector/dns_cache.py` - DNS caching implementation
-- `app/collector/kasa_compat.py` - the python-kasa workarounds: re-classes a KLAP HS300 that discovery builds as a plug (`verify_still_needed()` warns at startup once upstream fixes it), and `update_fresh()`, the poller's one way to update a device: no reading left over from an earlier poll, and a KLAP login the library replaced is put back
+- `app/collector/kasa_compat.py` - the python-kasa workarounds: re-classes a KLAP HS300 that discovery builds as a plug (`verify_still_needed()` warns at startup once upstream fixes it), and puts back a KLAP login the library replaced (`with_configured_login()`)
+- `app/collector/iot_energy.py` - an IOT device's live energy reading, one request per plug or outlet, never python-kasa's merged state
 - `app/storage/influxdb.py` - InfluxDB time-series persistence
 - `app/core/logging_config.py` - the fleet's one logging setup (`luxarch --emit logging`, never hand-edited): JSON lines on stdout, `LOG_FORMAT=text` for local runs; `app/main.py`'s `configure_app_logging()` installs it with the per-component `KASA_COLLECTOR_LOG_LEVEL_*` levels
 - `app/storage/sysinfo_fields.py` - one InfluxDB field type per sysinfo key, and the keys never written (coordinates, ssid, bssid, lnk_on)
