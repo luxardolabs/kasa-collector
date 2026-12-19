@@ -472,7 +472,7 @@ class KasaCollector:
             # `while True` background task; an unhandled raise ends discovery for the process
             # lifetime and the collector silently stops finding new devices. The finally-sleep
             # below then retries next interval. Traceback preserved via logger.exception.
-            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+            # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
             except Exception as e:
                 self.logger.exception("Error during periodic device discovery: %s", e)
             finally:

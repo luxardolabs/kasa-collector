@@ -303,7 +303,7 @@ class DeviceManager:
             # swallowed-exceptions: per-device boundary inside a TaskGroup. One unreachable
             # manual host must not cancel its siblings -- an unhandled raise here would abort
             # the whole parallel add. Traceback preserved via logger.exception.
-            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+            # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
             except Exception as e:
                 self.logger.exception("Failed to add manual device %s: %s", ip, e)
 
@@ -810,7 +810,7 @@ class DeviceManager:
             # address that is still unreachable is the EXPECTED case, not an error — it
             # stays retired and is retried next round. Raising here would cancel the
             # siblings and abort the whole reclaim pass.
-            # Still true at 17cb907 (added 2026-09-20, reviewed 2026-12-19).
+            # Still true at 17cb907 (added 2026-09-20) (reviewed 2026-12-19)
             except Exception as e:
                 self.logger.debug("Retired device %s still unreachable: %s", ip, e)
 

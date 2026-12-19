@@ -174,7 +174,7 @@ class InfluxDBStorage:
         # at debug. Broad because a
         # version endpoint can fail as a transport error, a 404 on an old server, or a parse
         # error, and none of them mean the connection is bad.
-        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+        # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
         except Exception as e:
             self.logger.info(
                 "InfluxDB connection established successfully (server version unknown)"
@@ -210,7 +210,7 @@ class InfluxDBStorage:
             # it propagate would abort graceful shutdown before the remaining cleanup runs.
             # Deliberately broad: this runs while the event
             # loop is closing, where the raisable set is not enumerable in advance.
-            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+            # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
             with contextlib.suppress(Exception):
                 await self.client.close()
             self.client = None
@@ -353,7 +353,7 @@ class InfluxDBStorage:
         # not abort the whole poll cycle for every other device; the traceback survives via
         # logger.exception and the cycle's failure count is written to the
         # collector_stats point. Broad by intent -- device firmware returns arbitrary shapes.
-        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+        # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
         except Exception as e:
             self.logger.exception("Error processing emeter data for InfluxDB: %s", e)
             return False
@@ -484,7 +484,7 @@ class InfluxDBStorage:
         # not abort the whole poll cycle for every other device; the traceback survives via
         # logger.exception and the cycle's failure count is written to the
         # collector_stats point. Broad by intent -- device firmware returns arbitrary shapes.
-        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+        # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
         except Exception as e:
             self.logger.exception("Error processing sysinfo data for InfluxDB: %s", e)
             return False
@@ -674,7 +674,7 @@ class InfluxDBStorage:
         # swallowed-exceptions: the optional .jsonl side-channel (KASA_COLLECTOR_WRITE_TO_FILE).
         # InfluxDB is the system of record; a full disk or a bad mount must not take the
         # collector down or stop the InfluxDB writes, which have already happened by here.
-        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
+        # Still true at 17cb907 (added 2026-09-05) (reviewed 2026-12-19)
         except Exception as e:
             self.logger.exception("Error writing data to file: %s", e)
 
