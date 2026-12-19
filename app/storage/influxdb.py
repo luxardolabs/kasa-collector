@@ -136,7 +136,7 @@ class InfluxDBStorage:
             # swallowed-exceptions: HANDLED -- an unreachable server is the expected state of
             # an InfluxDB that is still starting; it is retried below and, when the window
             # ends, reported with its traceback before the collector stops. Broad because
-            # the client raises transport, DNS and HTTP errors through different types.
+            # the client raises transport, DNS and HTTP errors through different types. (added 2026-11-24)
             try:
                 healthy = await self.client.ping()
             except Exception as e:
@@ -169,12 +169,12 @@ class InfluxDBStorage:
                 "InfluxDB connection established successfully (server %s)",
                 server_version,
             )
-        # swallowed-exceptions: HANDLED, and the handling was the fix. The connection IS
-        # established by this point -- only the cosmetic version probe failed. The original
-        # code logged the IDENTICAL success line either way, so a failed probe was invisible;
-        # it now says "server version unknown" and keeps the cause at debug. Broad because a
+        # swallowed-exceptions: HANDLED. The connection IS established by this point:
+        # only the cosmetic version probe failed, which the line below says, with the cause
+        # at debug. Broad because a
         # version endpoint can fail as a transport error, a 404 on an old server, or a parse
         # error, and none of them mean the connection is bad.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             self.logger.info(
                 "InfluxDB connection established successfully (server version unknown)"
@@ -210,6 +210,7 @@ class InfluxDBStorage:
             # it propagate would abort graceful shutdown before the remaining cleanup runs.
             # Deliberately broad: this runs while the event
             # loop is closing, where the raisable set is not enumerable in advance.
+            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
             with contextlib.suppress(Exception):
                 await self.client.close()
             self.client = None
@@ -352,6 +353,7 @@ class InfluxDBStorage:
         # not abort the whole poll cycle for every other device; the traceback survives via
         # logger.exception and the cycle's failure count is written to the
         # collector_stats point. Broad by intent -- device firmware returns arbitrary shapes.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             self.logger.exception("Error processing emeter data for InfluxDB: %s", e)
             return False
@@ -482,6 +484,7 @@ class InfluxDBStorage:
         # not abort the whole poll cycle for every other device; the traceback survives via
         # logger.exception and the cycle's failure count is written to the
         # collector_stats point. Broad by intent -- device firmware returns arbitrary shapes.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             self.logger.exception("Error processing sysinfo data for InfluxDB: %s", e)
             return False
@@ -602,7 +605,7 @@ class InfluxDBStorage:
         # swallowed-exceptions: HANDLED -- the failure is REPORTED via the return value,
         # not dropped. Broad and non-fatal by intent: an InfluxDB outage must not kill a
         # long-running collector, and the next cycle retries. The caller cannot mistake
-        # this for a success.
+        # this for a success. (added 2026-11-04)
         except Exception as e:
             self.logger.exception("Error sending data to InfluxDB: %s", e)
             return False
@@ -662,16 +665,6 @@ class InfluxDBStorage:
                 )
 
                 # Newline-delimited JSON (.jsonl): one compact object per line, appended.
-                # blocking-io: FALSE POSITIVE -- this is aiofiles.open, the ASYNC file API
-                # (awaited, off-loop), i.e. the sweep's own prescribed fix, not the defect.
-                # The sweep is type-inference-free and keys on the method NAME `.open(`, so it
-                # cannot tell an aiofiles receiver from a pathlib.Path one; its output names
-                # exactly this case ("a same-named method on a NON-Path receiver ... confirm
-                # the receiver is a pathlib.Path"). Marker left in the form the sweep will
-                # recognise once the waiver rollout reaches blocking-io (luxarch 0.127.0
-                # tracks it); today it reports regardless. Verified: no blocking pathlib call
-                # exists on any async path -- the only blocking file I/O in this repo is in
-                # app/health/check.py, a synchronous one-shot process with no event loop.
                 async with aiofiles.open(filename, "a") as f:
                     await f.write(json.dumps({ip: device_data}) + "\n")
                     self.logger.debug(
@@ -681,6 +674,7 @@ class InfluxDBStorage:
         # swallowed-exceptions: the optional .jsonl side-channel (KASA_COLLECTOR_WRITE_TO_FILE).
         # InfluxDB is the system of record; a full disk or a bad mount must not take the
         # collector down or stop the InfluxDB writes, which have already happened by here.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             self.logger.exception("Error writing data to file: %s", e)
 

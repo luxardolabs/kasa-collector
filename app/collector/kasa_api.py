@@ -87,7 +87,7 @@ async def _close_quietly(device: Device) -> None:
         async with asyncio.timeout(Config.KASA_COLLECTOR_TRANSPORT_CLEANUP_TIMEOUT):
             await device.disconnect()
     # swallowed-exceptions: HANDLED -- this is best-effort cleanup of an object being
-    # discarded; the only consequence of a failure is the very log line we are avoiding.
+    # discarded; the only consequence of a failure is the very log line we are avoiding. (added 2026-10-24)
     except Exception as close_error:
         logger.debug(
             "Error closing %s during cleanup: %s",
@@ -236,6 +236,7 @@ class KasaAPI:
                 # operation. The None return IS the handling: it means "this device does
                 # not speak the protocol we just tried", which the caller branches on. An
                 # exception here is the expected negative result, not a failure to report.
+                # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
                 except Exception as smart_error:
                     logger.debug("SmartDevice update failed: %s", smart_error)
                     await _close_quietly(device)
@@ -361,6 +362,7 @@ class KasaAPI:
         # (see this method's docstring); failure falls through to Device.connect below, which
         # is the path that serves cross-subnet and manually-configured hosts. If every
         # strategy fails, THAT raises. Not a dropped error: a tried-and-rejected branch.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as discover_error:
             logger.debug("discover_single failed for %s: %s", ip, discover_error)
             # The device discovery returned may already hold an open HTTP session (its
@@ -532,6 +534,7 @@ class KasaAPI:
         # swallowed-exceptions: HANDLED -- reverse DNS is a decorative label and the method's
         # docstring states the contract ("Failures are logged but don't raise"). A LAN host
         # with no PTR record is the normal case, not an error worth propagating.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             logger.warning("DNS lookup failed for %s: %s", ip, e)
             return "unknown"
@@ -602,6 +605,7 @@ class KasaAPI:
         # actively cause harm -- disconnect_device is called from cleanup that often runs while
         # an ORIGINAL exception is propagating, so raising would replace the real cause with a
         # teardown artifact. Deliberately broad for the same reason as _close_client.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             # Log but don't re-raise to avoid masking original errors
             logger.debug(

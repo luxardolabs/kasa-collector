@@ -276,6 +276,7 @@ async def tcp_handler(
         # went away, or the read above failed). close() on an already-closed or half-dead
         # transport is the only thing that can raise here, and there is nothing left to
         # recover or report -- the request is over either way. Deliberate, not a dropped error.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         with contextlib.suppress(Exception):
             writer.close()
 

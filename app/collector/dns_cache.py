@@ -107,6 +107,7 @@ class DNSCache:
         # swallowed-exceptions: HANDLED, not dropped -- reverse DNS is decorative (a friendlier
         # label) and the IP is the real identity, so the fallback below is the correct answer,
         # not a silent failure. Resolution failure is normal on a LAN with no PTR records.
+        # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
         except Exception as e:
             logger.warning("DNS lookup failed for %s: %s", ip, e)
             return ip  # Return IP as fallback

@@ -261,7 +261,7 @@ def _scrubbed_value(
         inner = seen | {id(value)}
         # swallowed-exceptions: a container whose own iteration or item access raises is
         # a field on a line being written, inside the redactor, which cannot log without
-        # recursing; writing its scrubbed text instead is the handling.
+        # recursing; writing its scrubbed text instead is the handling. (added 2026-11-04)
         try:
             if isinstance(value, Mapping):
                 key_for = _KeyMaker(secrets)
@@ -282,12 +282,12 @@ def _plain_text(value: Any) -> str:
     """`value` as text for a log line; an object whose str and repr both raise is named
     by its type, so a field never costs the line."""
     # swallowed-exceptions: the text of a field on a line being written, inside the
-    # redactor, which cannot log without recursing; falling back to repr is the handling.
+    # redactor, which cannot log without recursing; falling back to repr is the handling. (added 2026-11-04)
     try:
         return str(value)
     except Exception:
         pass
-    # swallowed-exceptions: as above; naming the type is the last fallback.
+    # swallowed-exceptions: as above; naming the type is the last fallback. (added 2026-11-04)
     try:
         return repr(value)
     except Exception:
@@ -472,6 +472,7 @@ class KasaCollector:
             # `while True` background task; an unhandled raise ends discovery for the process
             # lifetime and the collector silently stops finding new devices. The finally-sleep
             # below then retries next interval. Traceback preserved via logger.exception.
+            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
             except Exception as e:
                 self.logger.exception("Error during periodic device discovery: %s", e)
             finally:

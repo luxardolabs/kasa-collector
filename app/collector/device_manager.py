@@ -303,6 +303,7 @@ class DeviceManager:
             # swallowed-exceptions: per-device boundary inside a TaskGroup. One unreachable
             # manual host must not cancel its siblings -- an unhandled raise here would abort
             # the whole parallel add. Traceback preserved via logger.exception.
+            # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
             except Exception as e:
                 self.logger.exception("Failed to add manual device %s: %s", ip, e)
 
@@ -658,7 +659,7 @@ class DeviceManager:
                 )
         # swallowed-exceptions: every branch logs except an unlisted device refused for
         # credentials we withheld on purpose; _warn_unlisted reports that once per address,
-        # so a repeat each discovery cycle is the expected refusal, not a lost failure.
+        # so a repeat each discovery cycle is the expected refusal, not a lost failure. (added 2026-11-02)
         except Exception as e:
             error_msg = str(e)
             needs_credentials = (
@@ -809,6 +810,7 @@ class DeviceManager:
             # address that is still unreachable is the EXPECTED case, not an error — it
             # stays retired and is retried next round. Raising here would cancel the
             # siblings and abort the whole reclaim pass.
+            # Still true at 17cb907 (added 2026-09-20, reviewed 2026-12-19).
             except Exception as e:
                 self.logger.debug("Retired device %s still unreachable: %s", ip, e)
 
@@ -999,20 +1001,10 @@ class DeviceManager:
         # registry's clients are closed, and never closed itself.
         self._shutting_down = True
         self.logger.info("Disconnecting from %s devices...", len(self.devices))
-        disconnect_tasks = []
-
-        for ip, device in self.devices.items():
-            try:
-                disconnect_tasks.append(KasaAPI.disconnect_device(device))
-            # swallowed-exceptions: shutdown teardown. A device that cannot even be queued
-            # for disconnect is already gone; failing here would abandon the remaining
-            # devices' disconnects and the InfluxDB flush that follows.
-            except Exception as e:
-                self.logger.debug("Error preparing disconnect for %s: %s", ip, e)
-
-        if disconnect_tasks:
-            # Disconnect all devices concurrently
-            await asyncio.gather(*disconnect_tasks, return_exceptions=True)
+        await asyncio.gather(
+            *(KasaAPI.disconnect_device(device) for device in self.devices.values()),
+            return_exceptions=True,
+        )
 
         self.devices.clear()
         self.emeter_devices.clear()

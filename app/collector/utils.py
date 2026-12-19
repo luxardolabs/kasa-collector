@@ -64,6 +64,7 @@ def get_device_name(device: Device) -> str:
     # swallowed-exceptions: HANDLED -- this is a display-name helper whose whole contract is
     # "never raises, always returns a string" (see the docstring). It runs inside log calls and
     # error paths, so raising here would mask the original error it is being used to report.
+    # Still true at 17cb907 (added 2026-09-05, reviewed 2026-12-19).
     except Exception:
         return "Unknown Device"
 
@@ -355,7 +356,7 @@ def energy_status(device: Any) -> Any:
     read only on an object with no Energy module.
     """
     # swallowed-exceptions: a device whose module table cannot be read still has its
-    # reading; falling back to python-kasa's own alias for it is the handling.
+    # reading; falling back to python-kasa's own alias for it is the handling. (added 2026-11-04)
     try:
         modules = getattr(device, "modules", None)
         module = modules.get(Module.Energy) if isinstance(modules, Mapping) else None

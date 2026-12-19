@@ -244,7 +244,7 @@ def _device_label(device: Any) -> str:
     argument whose formatting raises costs the whole line.
     """
     # swallowed-exceptions: this labels a line that already reports the failure, and
-    # falling back to the type and id is the handling.
+    # falling back to the type and id is the handling. (added 2026-11-04)
     try:
         return repr(device)
     except Exception:
@@ -290,7 +290,7 @@ def smart_energy_fields(device: Any) -> dict[str, int]:
 async def _close(device: Any) -> None:
     """Close a client the registry no longer holds."""
     # swallowed-exceptions: closing a discarded client; a failure leaves nothing to
-    # recover, and the reconnect it ends has already succeeded.
+    # recover, and the reconnect it ends has already succeeded. (added 2026-11-05)
     try:
         await device.disconnect()
     except Exception as e:
@@ -917,7 +917,7 @@ class Poller:
         if registry is None:
             return
         # swallowed-exceptions: a reconnect that fails leaves the strip on its old
-        # client, still polled; it is logged and tried again after the back-off gap.
+        # client, still polled; it is logged and tried again after the back-off gap. (added 2026-11-05)
         try:
             new = await registry.connect_fresh(ip)
         except Exception as e:
@@ -941,7 +941,7 @@ class Poller:
     def _outlet_reading(self, ip: str, outlet: Any) -> dict[str, int] | None:
         """A SMART outlet's reading, or None when that outlet's energy read failed."""
         # swallowed-exceptions: one outlet's energy error is that outlet's, logged here;
-        # the strip's other outlets are still written.
+        # the strip's other outlets are still written. (added 2026-11-04)
         try:
             return self._reading(outlet, False)
         except Exception as e:
