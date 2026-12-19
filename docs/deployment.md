@@ -42,7 +42,7 @@ Pin a version tag for anything you deploy: a deployable does not roll, so you al
 
 ## Collector-only deployment
 
-The production shape is the collector on its own, pointed at your external InfluxDB and Grafana. That is the `collector` profile of the single `compose.yml`; `make up` / `make prod-up` name it themselves, so they start the collector alone whatever `.env.prod`'s `COMPOSE_PROFILES` says. Running compose by hand, set `COMPOSE_PROFILES=collector` in `.env.prod`: every service is behind a profile, so an unset value starts nothing, and `bundled` is the maintainers' dev-host pair, which needs that host's network. **Compose never builds** — the Makefile builds and pushes the image, and the stack pulls it by a pinned tag. The Dockerfile bakes in a `HEALTHCHECK` (`python3 -m app.health.check`), and `compose.yml` repeats it with the same timings.
+The production shape is the collector on its own, pointed at your external InfluxDB and Grafana. That is the `collector` profile of the single `compose.yml`; `make up` / `make prod-up` name it themselves, so they start the collector alone whatever `.env.prod`'s `COMPOSE_PROFILES` says. Running compose by hand, set `COMPOSE_PROFILES=collector` in `.env.prod`: every service is behind a profile, so an unset value starts nothing, and `bundled` is the maintainers' dev-host pair, which needs that host's network. **Compose never builds** — the Makefile builds and pushes the image, and the stack pulls it by a pinned tag. The image bakes in its own `HEALTHCHECK` (`scripts/healthcheck.py alive /tmp/alive 30`), and `compose.yml` names none.
 
 There is ONE compose file for every stack and every environment: the **stack** is a compose profile and the **environment** is the `.env.<env>`.
 

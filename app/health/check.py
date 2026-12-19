@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Docker health check script for Kasa Collector.
+"""The collector's health verdict.
 
-This standalone script is the container's HEALTHCHECK (`python -m app.health.check`). It is
-healthy only when THIS run of the collector is storing data: the poller writes a heartbeat
-(`app.health.heartbeat`) after every emeter cycle that stored data, and the check requires
-that heartbeat to be fresh and written by a process no older than the current PID 1. A data
-file in the persistent output directory is never evidence: a previous build may have left it.
+`python -m app.health.check` prints it, and `app.health.liveness` publishes it to the file the
+image's HEALTHCHECK reads. It is healthy only when THIS run of the collector is storing data:
+the poller writes a heartbeat (`app.health.heartbeat`) after every emeter cycle that stored
+data, and the verdict requires that heartbeat to be fresh and written by a process no older than
+the current PID 1. A data file in the persistent output directory is never evidence: a previous
+build may have left it.
 
 Exit codes:
     0 - Healthy: this process stored data within KASA_COLLECTOR_HEALTH_CHECK_MAX_AGE
