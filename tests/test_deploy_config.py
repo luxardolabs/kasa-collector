@@ -9,6 +9,7 @@ the committed files compose and `make` read, so a regression fails here, not at 
 
 import re
 import subprocess
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -210,6 +211,39 @@ def test_the_remote_deploy_runs_the_public_collector_alone_and_proves_its_contai
     ):
         assert re.search(rf"^{re.escape(setting)}$", MAKEFILE, re.M), setting
     assert "container_name: kasa-collector" in _service("kasa-collector")
+
+
+@pytest.mark.parametrize(
+    ("name", "ignored"),
+    [
+        (".env", True),
+        (".env.prod", True),
+        (".env.node", True),
+        (".env.anything", True),
+        (".env.example", False),
+        (".env.demo", False),
+        (".env.dev.local.example", False),
+    ],
+)
+def test_git_ignores_every_env_file_that_can_hold_secrets(
+    name: str, ignored: bool
+) -> None:
+    """An env file holds the TP-Link password and the InfluxDB token, and the repository is
+    public. PROD_ENV_FILE lets the operator name one freely. The last matching rule wins."""
+    verdict = False
+    for line in (REPO / ".gitignore").read_text().splitlines():
+        if line and not line.startswith("#") and fnmatch(name, line.lstrip("!")):
+            verdict = not line.startswith("!")
+    assert verdict is ignored
+
+
+def test_the_rollback_steps_say_which_releases_deploy_another_way() -> None:
+    """A release's tag brings back its own Makefile, and up to 2026.12.1 that has no
+    prod-deploy block: `make prod-deploy VERSION=` from there does not deploy that version."""
+    text = (REPO / "docs" / "deployment.md").read_text()
+    rollback = re.search(r"^To roll back .*$", text, re.M)
+    assert rollback, "no rollback paragraph"
+    assert "2026.12.1 and older" in rollback[0]
 
 
 def test_a_clone_can_still_run_its_real_devices_with_a_bundled_stack_here() -> None:

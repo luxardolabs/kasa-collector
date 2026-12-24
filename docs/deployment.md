@@ -162,11 +162,20 @@ make prod-logs   PROD_NODE=collector01.example.com   # tail + follow logs
 make prod-health PROD_NODE=collector01.example.com   # fails unless the collector is running, healthy and stays up
 ```
 
-The node keeps the env file as `.env`, so the `.env.prod` you deploy from must set `ENV_FILE=.env`, and its `REGISTRY` must be `ghcr.io`. (`make prod-up` on this machine reads `.env.prod` itself and needs `ENV_FILE=.env.prod`: keep a separate env file for the node, named by `PROD_ENV_FILE`, if you use both.)
+The node keeps the env file as `.env`, so the `.env.prod` you deploy from must set `ENV_FILE=.env`, and its `REGISTRY` must be `ghcr.io`. (`make prod-up` on this machine reads `.env.prod` itself and needs `ENV_FILE=.env.prod`: if you use both, keep the node's in `.env.node` and add `PROD_ENV_FILE=.env.node` to each remote command. Git ignores every `.env.*` file except the examples.)
 
 `make prod-deploy` works from a clean checkout of the release it deploys (`git checkout v<VERSION>`): it refuses an image built from another commit, and runs `make check` first unless the checkout is that release's tag. The collector serves no HTTP, so the deploy is proven by the container: it must run the released image, pass its own health check after the recreate, and stay up.
 
-To roll back, deploy the older release from its own tag: `git checkout v<older> && make prod-deploy VERSION=<older> PROD_NODE=…`. A failed deploy prints the way back.
+To roll back to a release newer than 2026.12.1, deploy it from its own tag: `git checkout v<older> && make prod-deploy VERSION=<older> PROD_NODE=…`. The tag brings back that release's own Makefile, and those of 2026.12.1 and older deploy another way. To go back to one of them, pin it on the node and check its health from a current checkout:
+
+```bash
+ssh root@collector01.example.com   # then, on the node:
+cd /opt/kasa-collector
+sed -i 's/^TAG=.*/TAG=2026.12.1/' .env
+docker compose --profile collector pull && docker compose --profile collector up -d --wait
+```
+
+A failed deploy prints the way back.
 
 `PROD_USER` (default `root`) and `PROD_DIR` (default `/opt/kasa-collector`) can be overridden on the command line or in `Makefile.local`. If `OUTPUT_DIR` names a directory under `PROD_DIR`, the deploy creates it on the node owned by uid 1000, which needs `PROD_USER` to be root there.
 

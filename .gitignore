@@ -1,9 +1,9 @@
-# --- Secrets / environment (only .env.example is committed) ---
+# --- Secrets / environment (the examples and the demo's made-up values are committed) ---
 .env
-.env.dev
-.env.prod
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.demo
+!.env.dev.local.example
 
 # --- Runtime output (device JSON dumps; bind-mounted, never committed) ---
 output/
