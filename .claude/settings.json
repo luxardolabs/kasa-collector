@@ -282,6 +282,15 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-docs-read-guides.py\""
           }
         ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/skill-ran.py\""
+          }
+        ]
       }
     ],
     "Stop": [
@@ -302,6 +311,16 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/background-shells.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/queue-notice.py\"",
+            "asyncRewake": true,
+            "timeout": 21600
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/recommendation-grounded.py\""
           }
         ]
       }
@@ -347,6 +366,10 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-gate.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/skill-ran.py\""
           }
         ]
       }

@@ -55,6 +55,7 @@ package-mode = false
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.1.1"
 pytest-asyncio = "^1.4.0"
+pytest-xdist = "^3.8"
 coverage = "^7.10"
 
 [build-system]

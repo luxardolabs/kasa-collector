@@ -78,9 +78,10 @@ RUN chmod -R a+rX,go-w /app/app /app/scripts
 # relative to WORKDIR when nothing is bind-mounted there. The heartbeat lives in /tmp.
 RUN mkdir -p /app/output && chown appuser:appuser /app/output
 
-# Bytecode for the venv and the app: the runtime user cannot write __pycache__, so without it
-# every start recompiles its imports. A package file that does not compile is only reported.
-RUN python -m compileall -q -j 0 "$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" || true; python -m compileall -q -j 0 /app
+# Bytecode for the standard library, the venv and the app: the runtime user cannot write
+# __pycache__, so without it every start recompiles its imports. A library or package file
+# that does not compile is only reported.
+RUN python -m compileall -q -j 0 $(python -c 'import sysconfig; p = sysconfig.get_paths(); print(p["stdlib"], p["purelib"])') || true; python -m compileall -q -j 0 /app
 
 USER appuser
 

@@ -44,13 +44,13 @@ FAKE_IMAGE = kasa-collector-fake:$(TEST_TAG)
 # Architecture guard (luxarch) — pinned; pulled via LUXARCH_REGISTRY (Makefile.local).
 # Bump LUXARCH_VERSION when adopting new rules. Unset host → `make arch` skips gracefully.
 LUXARCH_REGISTRY ?=
-LUXARCH_VERSION  := 0.389.0
+LUXARCH_VERSION  := 0.390.0
 LUXARCH_IMAGE    ?= $(LUXARCH_REGISTRY)/luxardolabs/luxarch:$(LUXARCH_VERSION)
 
 # Code-style + type guard (luxlint) — pinned; pulled via LUXLINT_REGISTRY (Makefile.local),
 # same out-of-tree pattern as luxarch. Unset host → make lint/format skip gracefully.
 LUXLINT_REGISTRY ?=
-LUXLINT_VERSION  := 0.88.0
+LUXLINT_VERSION  := 0.89.0
 LUXLINT_IMAGE    ?= $(LUXLINT_REGISTRY)/luxardolabs/luxlint:$(LUXLINT_VERSION)
 # The luxlint ref the emitted gitleaks and test blocks read. Without the fleet registry it is the
 # same pinned version from the local image store, never an unversioned build.
@@ -59,7 +59,7 @@ LUXLINT = $(if $(LUXLINT_REGISTRY),$(LUXLINT_IMAGE),luxlint:$(LUXLINT_VERSION))
 # Dependency-vulnerability guard (luxaudit) — pinned; pulled via LUXAUDIT_REGISTRY (Makefile.local).
 # Scans poetry.lock against the live OSV+PyPA feed. Unset host → `make audit` skips gracefully.
 LUXAUDIT_REGISTRY ?=
-LUXAUDIT_VERSION  := 0.23.0
+LUXAUDIT_VERSION  := 0.24.0
 LUXAUDIT_IMAGE    ?= $(LUXAUDIT_REGISTRY)/luxardolabs/luxaudit:$(LUXAUDIT_VERSION)
 # The public image runs on other people's hardware (Raspberry Pis included), so every published
 # build is multi-arch: the image block builds the candidate once per platform and scans each.
@@ -126,25 +126,15 @@ DEMO_DC := docker compose --env-file .env.demo
 # starts this one and never the dev pair.
 LOCAL_DC := docker compose --env-file .env.local --profile collector --profile local
 
-# Remote prod deploy over SSH. The collector runs on a host with LAN access to the
-# Kasa devices; set the node explicitly (no fleet default — this app is not bb01).
-#   make prod-deploy PROD_NODE=collector01.example.com
-PROD_NODE ?=
-PROD_USER ?= root
-PROD_DIR  ?= /opt/kasa-collector
-PROD_SSH  := ssh -o BatchMode=yes $(PROD_USER)@$(PROD_NODE)
-# Compose on the node is handed its project directory, file and env file on the command
-# itself, so what it interpolates does not depend on the directory the ssh shell starts in.
-PROD_REMOTE_DC = docker compose --project-directory $(PROD_DIR) -f $(PROD_DIR)/compose.yml --env-file $(PROD_DIR)/.env.prod --profile collector
 
 .PHONY: help version \
         publish-sha dev-deploy dev-pin harness-build release release-public gh-release buildx-setup smoke \
         docker-inspect docker-clean \
         up down restart logs ps shell \
         dev-up dev-down dev-clean dev-logs dev-ps dev-shell \
-        prod-up prod-down prod-restart prod-logs prod-ps \
+        prod-up prod-down prod-restart \
         demo-up demo-down demo-clean demo-logs demo-ps \
-        check-prod-node prod-init prod-sync prod-deploy prod-status prod-logs-remote prod-health prod-rollback \
+        prod-sync prod-deploy prod-ps prod-logs prod-health \
         poetry-lock poetry-update poetry-install \
         guard-version-check guard-upgrade honest lint mypy format test-build test arch plan status audit test-e2e check onboard-check \
         gitleaks gitleaks-staged hooks clean clean-all
@@ -313,7 +303,7 @@ override sq = $(if $(findstring $(IB_NL),$(1)),$(error REFUSING: a value a block
 override sqw = $(foreach w,$(1),$(call sq,$(w)))
 # luxarch:build-core end - DO NOT edit this marker line: the image block's runtime guard reads its range.
 
-# luxarch:image-block asset v35 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
+# luxarch:image-block asset v36 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit image-block`.
 # ── Images: ONE naming scheme, and the NAME declares what the image IS ──────────────────────────
 # Emitted by `luxarch --emit image-block`. Two axes, both readable from the name alone:
 #
@@ -1360,7 +1350,8 @@ DEV_RECREATE ?=
 # v30: after dev-pin's checks and before `TAG=` is written, `dev-deploy` (dev-pin with DEV_PIN_MIGRATE=1)
 # runs DEV_MIGRATE once in a throwaway container of DEV_MIGRATE_SERVICE at the new TAG (`compose run
 # --rm --no-deps`, its fixed addresses dropped, after `up -d --no-recreate --wait` of what it needs);
-# a failure writes and restarts nothing. Default: `alembic upgrade head` when the first image's
+# a failure writes and restarts nothing. v36: first, dev-pin (a rollback too) asks compose whether it
+# would recreate a network the stack is attached to, and refuses (dev-lane v3, dev_networks). Default: `alembic upgrade head` when the first image's
 # context holds alembic.ini, in the first service running that image; a rollback does not migrate.
 # Why and how: --doc FLEET-BUILD-DEPLOY-STANDARD, "A dev deploy: every check first, the schema before the code".
 DEV_MIGRATE ?= $(if $(wildcard $(call img_context,$(IMAGE_PRIMARY))/alembic.ini),alembic upgrade head)
@@ -1383,35 +1374,37 @@ DEV_PIN_MIGRATE ?=
 # deploy before the app's rollout. DEV_KUSTOMIZE renders on this machine; DEV_KUBECTL talks to the
 # cluster and reads every manifest on its stdin, so it can be a kubectl on another host
 # (`DEV_KUBECTL := ssh <node> kubectl`), or a local one with `--context <ctx>`.
-# v21: `DEV_DEPLOY := none` declares that this makefile deploys no dev stack: it publishes a tool
-# mirror only (`publish-mirror`), as a makefile for an embedded toolchain does. `dev-deploy` and
-# `dev-pin` then refuse and run nothing, so there is no deploy to probe (`repo.stack_smoke_wired`) and
-# no `compose up` to judge (`repo.compose_up_selects_services`).
+# v21: `DEV_DEPLOY := none`: this makefile deploys no dev stack, only a tool mirror (`publish-mirror`).
+# `dev-deploy` and `dev-pin` then refuse and run nothing, so there is no deploy to probe
+# (`repo.stack_smoke_wired`) and no `compose up` to judge (`repo.compose_up_selects_services`).
 DEV_DEPLOY ?= compose
 override IB_NO_STACK := DEV_DEPLOY is none: this makefile deploys no dev stack (it publishes a tool mirror only: make publish-mirror)
 DEV_OVERLAY ?= k8s/overlays/dev
 DEV_PRE_OVERLAYS ?=
 # v21: the overlays applied SERVER-SIDE, under DEV_FIELD_MANAGER as the owner of their fields
 # (`apply --server-side --field-manager=<it> --force-conflicts`): cluster-scoped config another
-# controller also writes (a k3s HelmChartConfig in kube-system, a storage operator's CRs), which the
-# repo takes over and records itself as owning. Each must be one of DEV_PRE_OVERLAYS or DEV_OVERLAY;
-# every other overlay is applied client-side, as before.
+# controller also writes (a k3s HelmChartConfig in kube-system, a storage operator's CRs). Each must
+# be one of DEV_PRE_OVERLAYS or DEV_OVERLAY; every other overlay is applied client-side.
 DEV_SERVER_SIDE ?=
 DEV_FIELD_MANAGER ?=
 DEV_KUSTOMIZE ?= kubectl kustomize
 DEV_KUBECTL ?= kubectl
 
-# The compose dev stack's Docker host: exactly one `DEV_HOST := <host>` line in the committed
-# Makefile, an ssh alias every coding machine resolves (`DEV_HOST := devhost`), or `local`. `dev-pin`
-# and `smoke` reach it as `DOCKER_HOST=ssh://<DEV_HOST>` (`private`: dev-pin's prerequisites and
-# `publish-sha` stay on this machine). Before anything is written, dev-pin refuses unless its value
-# is that committed line (HEAD) exactly, and the dev host reads this checkout at the same path (a
-# probe file and the env file, compared by checksum over ssh). The stack publishes no host port
-# (`repo.dev_host_declared`). A DEV_HOST from the shell is ignored; `local` is this shell's docker.
+# The compose dev stack's Docker host: one `DEV_HOST := <host>` line in the committed Makefile, an ssh
+# alias every coding machine resolves, or `local` (this shell's docker). `dev-pin` and `smoke` reach it
+# as `DOCKER_HOST=ssh://<DEV_HOST>` (`private`: dev-pin's prerequisites and `publish-sha` stay on this
+# machine). dev-pin writes nothing unless its value is that committed line (HEAD) exactly and the dev
+# host reads this checkout at the same path (a probe file and the env file, by checksum over ssh). The
+# stack publishes no host port (`repo.dev_host_declared`). A DEV_HOST from the shell is ignored.
 DEV_HOST ?=
 override IB_DEV_HOST = $(if $(filter file override,$(origin DEV_HOST)),$(strip $(DEV_HOST)))
 override IB_AMBIENT_DOCKER_HOST := $(DOCKER_HOST)
+# macOS's own make (3.81) stops reading at a line with two modifiers: it reads a refusal there instead.
+ifneq ($(filter 3.%,$(MAKE_VERSION)),)
+dev-pin smoke: export DOCKER_HOST = $(error REFUSING: GNU make $(MAKE_VERSION) is too old for this Makefile; it needs GNU make 4 or later. On macOS: brew install make; then run gmake)
+else
 dev-pin smoke: private export DOCKER_HOST = $(if $(filter-out local,$(IB_DEV_HOST)),ssh://$(IB_DEV_HOST),$(IB_AMBIENT_DOCKER_HOST))
+endif
 
 # v15: a file with more than one `TAG=` line refuses (compose reads the LAST). v14: one awk pass writes
 # the file (awk ends every line it prints, so a last line with no newline is never joined to `TAG=`),
@@ -1604,7 +1597,7 @@ endef
 # too (ib_pin_dry), so a deploy dev-pin would refuse pushes nothing.
 dev-deploy: ## Build+push THIS commit (:sha-…, never the version), pin $(DEV_ENV_FILE) to it, restart the dev stack, smoke it
 	@$(if $(filter none,$(DEV_DEPLOY)),:,set -e; $(require_main_checkout); $(dev_deploy_checks))
-	@$(if $(filter compose,$(DEV_DEPLOY)),$(if $(value dev_up),,$(error REFUSING: the image block (v31) runs the compose dev lane with the dev-lane block (dev_compose and dev_up and dev_recreate), which this makefile does not define. Paste `luxarch --emit dev-lane` below the image block)))$(if $(filter compose,$(DEV_DEPLOY)),( set -e; set -f; $(if $(filter-out local,$(IB_DEV_HOST)),DOCKER_HOST=ssh://$(call sq,$(IB_DEV_HOST)); export DOCKER_HOST; )ib_dm=; for m in GNUmakefile makefile Makefile; do if [ -f "$$m" ]; then ib_dm=$$m; break; fi; done; [ -n "$$ib_dm" ] || { echo "REFUSING: this directory has no default makefile"; exit 1; }; $(require_dev_env_file); $(require_dev_host); $(dev_host_same_files); TAG=sha-$(call sq,$(COMMIT)); export TAG; $(require_dev_compose_file); $(call pin_env_tag,$(DEV_ENV_FILE),sha-$(COMMIT),$(dev_compose_words),$(call image_block_each,img_base,),,ib_pin_dry) ) || exit 1,:)
+	@$(if $(filter compose,$(DEV_DEPLOY)),$(if $(and $(value dev_up),$(value dev_networks)),,$(error REFUSING: the image block (v36) runs the compose dev lane with the dev-lane block (v3: dev_compose and dev_up and dev_recreate and dev_networks), which this makefile does not define. Paste `luxarch --emit dev-lane` below the image block)))$(if $(filter compose,$(DEV_DEPLOY)),( set -e; set -f; $(if $(filter-out local,$(IB_DEV_HOST)),DOCKER_HOST=ssh://$(call sq,$(IB_DEV_HOST)); export DOCKER_HOST; )ib_dm=; for m in GNUmakefile makefile Makefile; do if [ -f "$$m" ]; then ib_dm=$$m; break; fi; done; [ -n "$$ib_dm" ] || { echo "REFUSING: this directory has no default makefile"; exit 1; }; $(require_dev_env_file); $(require_dev_host); $(dev_host_same_files); TAG=sha-$(call sq,$(COMMIT)); export TAG; $(require_dev_compose_file); $(call pin_env_tag,$(DEV_ENV_FILE),sha-$(COMMIT),$(dev_compose_words),$(call image_block_each,img_base,),,ib_pin_dry) ) || exit 1,:)
 	@$(if $(and $(value sq),$(value sqw),$(value img_dockerfile)),,$(error REFUSING: the image block (v18) builds with the build core's quoting and image helpers (sq, sqw, img_*), which this makefile does not define. Paste `luxarch --emit build-core` directly above the image block))$(if $(filter none,$(DEV_DEPLOY)),echo "REFUSING: "$(call sq,$(IB_NO_STACK)); exit 1,$(if $(and $(strip $(DEV_DEPLOY_CHECKS)),$(findstring i,$(firstword -$(MAKEFLAGS)))),echo "REFUSING: make runs with -i (or a bare .IGNORE) and reads a failed DEV_DEPLOY_CHECKS target as passed: nothing is built or pushed. Deploy without -i"; exit 1,$(MAKE) --no-print-directory publish-sha))
 	@$(if $(filter none,$(DEV_DEPLOY)),:,$(MAKE) --no-print-directory dev-pin TAG=sha-$(call sq,$(COMMIT)) DEV_PIN_MIGRATE=1)
 	@$(if $(filter none,$(DEV_DEPLOY)),:,$(MAKE) --no-print-directory smoke)
@@ -1750,7 +1743,7 @@ fi
 endef
 
 dev-pin: ## Point the dev stack (compose, or the kustomize dev overlay) at an ALREADY-PUBLISHED tag and restart it (rollback path)
-	@$(ib_run_snap)$(if $(filter compose,$(DEV_DEPLOY)),$(if $(value dev_up),,$(error REFUSING: the image block (v31) runs the compose dev lane with the dev-lane block (dev_compose and dev_up and dev_recreate), which this makefile does not define. Paste `luxarch --emit dev-lane` below the image block)))$(if $(and $(value sq),$(value sqw),$(value img_dockerfile)),,$(error REFUSING: the image block (v18) builds with the build core's quoting and image helpers (sq, sqw, img_*), which this makefile does not define. Paste `luxarch --emit build-core` directly above the image block))$(if $(value gh_release_publish),,$(error REFUSING: the image block (v24) publishes its GitHub Release with the gh-release block (gh_release_preflight, gh_release_publish), which this makefile does not define. Paste `luxarch --emit gh-release` directly below the image block))set -e; set -f; $(if $(filter-out default,$(origin MAKE_COMMAND)),echo "REFUSING: MAKE_COMMAND is set from outside the makefile"; exit 1; )$(if $(strip $(MAKEFILES)),echo "REFUSING: MAKEFILES is set so make read makefiles before this one that nobody committed or named: unset it"; exit 1; )$(if $(filter-out file,$(origin MAKEFILE_LIST)),echo "REFUSING: MAKEFILE_LIST is set from outside the makefile"; exit 1; )$(if $(filter-out default undefined,$(origin MAKECMDGOALS)),echo "REFUSING: MAKECMDGOALS is set from outside the makefile"; exit 1; )$(if $(filter command% environment%,$(origin SHELL) $(origin .SHELLFLAGS)),echo "REFUSING: SHELL or .SHELLFLAGS comes from the command line or the environment: the recipe would run in another shell"; exit 1; )$(if $(findstring x,$(filter-out --%,$(filter -%,$(.SHELLFLAGS)))),echo "REFUSING: .SHELLFLAGS traces the recipe (-x) and would print every value spliced into it"; exit 1; )\
+	@$(ib_run_snap)$(if $(filter compose,$(DEV_DEPLOY)),$(if $(and $(value dev_up),$(value dev_networks)),,$(error REFUSING: the image block (v36) runs the compose dev lane with the dev-lane block (v3: dev_compose and dev_up and dev_recreate and dev_networks), which this makefile does not define. Paste `luxarch --emit dev-lane` below the image block)))$(if $(and $(value sq),$(value sqw),$(value img_dockerfile)),,$(error REFUSING: the image block (v18) builds with the build core's quoting and image helpers (sq, sqw, img_*), which this makefile does not define. Paste `luxarch --emit build-core` directly above the image block))$(if $(value gh_release_publish),,$(error REFUSING: the image block (v24) publishes its GitHub Release with the gh-release block (gh_release_preflight, gh_release_publish), which this makefile does not define. Paste `luxarch --emit gh-release` directly below the image block))set -e; set -f; $(if $(filter-out default,$(origin MAKE_COMMAND)),echo "REFUSING: MAKE_COMMAND is set from outside the makefile"; exit 1; )$(if $(strip $(MAKEFILES)),echo "REFUSING: MAKEFILES is set so make read makefiles before this one that nobody committed or named: unset it"; exit 1; )$(if $(filter-out file,$(origin MAKEFILE_LIST)),echo "REFUSING: MAKEFILE_LIST is set from outside the makefile"; exit 1; )$(if $(filter-out default undefined,$(origin MAKECMDGOALS)),echo "REFUSING: MAKECMDGOALS is set from outside the makefile"; exit 1; )$(if $(filter command% environment%,$(origin SHELL) $(origin .SHELLFLAGS)),echo "REFUSING: SHELL or .SHELLFLAGS comes from the command line or the environment: the recipe would run in another shell"; exit 1; )$(if $(findstring x,$(filter-out --%,$(filter -%,$(.SHELLFLAGS)))),echo "REFUSING: .SHELLFLAGS traces the recipe (-x) and would print every value spliced into it"; exit 1; )\
 	[ -z "$${BASH_ENV:-}$${ENV:-}" ] || { echo "REFUSING: BASH_ENV or ENV is set: a shell startup file ran before this recipe"; exit 1; }; case $$- in *x*) echo "REFUSING: the recipe shell traces its commands (-x) and would print every value spliced into it"; exit 1 ;; esac; \
 	ib_dm=; for m in GNUmakefile makefile Makefile; do if [ -f "$$m" ]; then ib_dm=$$m; break; fi; done; \
 	[ -n "$$ib_dm" ] && git ls-files --error-unmatch -- "$$ib_dm" >/dev/null 2>&1 || { \
@@ -1781,7 +1774,7 @@ dev-pin: ## Point the dev stack (compose, or the kustomize dev overlay) at an AL
 	[ -z "$$ib_bad" ] || { echo "REFUSING: make's own database (a clean evaluation with these goals) defines what the image block defines from outside the block: $${ib_bad%; }. The block's names are set inside it only."; exit 1; }; \
 	$(require_main_checkout); $(dev_deploy_checks); $(require_registry); $(require_images)$(require_dev_deploy); $(require_dev_env_file); $(require_dev_host); $(require_pin_tag); \
 	$(call image_block_each,dev_pin_check,;); \
-	$(if $(filter none,$(DEV_DEPLOY)),:,$(if $(filter kustomize,$(DEV_DEPLOY)),$(dev_kustomize),$(require_dev_compose_file); $(dev_host_same_files); $(call pin_env_tag,$(DEV_ENV_FILE),$(TAG),$(dev_compose_words),$(call image_block_each,img_base,),,$(if $(filter 1,$(DEV_PIN_MIGRATE)),dev_migrate)); $(dev_up)))$(ib_unchanged)
+	$(if $(filter none,$(DEV_DEPLOY)),:,$(if $(filter kustomize,$(DEV_DEPLOY)),$(dev_kustomize),$(require_dev_compose_file); $(dev_host_same_files); $(call pin_env_tag,$(DEV_ENV_FILE),$(TAG),$(dev_compose_words),$(call image_block_each,img_base,),,$(if $(filter 1,$(DEV_PIN_MIGRATE)),dev_migrate,dev_networks)); $(dev_up)))$(ib_unchanged)
 
 # ── Verify: build from source, locally, every run ───────────────────────────────────────────────
 # The test image must carry the SAME app layers production ships, plus the dev group. Two Dockerfile
@@ -1811,7 +1804,7 @@ test-build: ## Build the LOCAL test image from source, under this checkout's own
 	docker build --load --target test $(TEST_BUILD_LABELS) $(call sqw,$(BUILD_ARGS)) --build-arg $(call sq,OS_UPGRADE_DATE=$(OS_UPGRADE_DATE)) -f $(call sq,$(call img_dockerfile,$(IMAGE_PRIMARY))) -t $(call sq,$(TEST_IMAGE)) $(call sq,$(call img_context,$(IMAGE_PRIMARY))) >/dev/null)
 # luxarch:image-block end - DO NOT edit this marker line: the block's runtime guard reads its range.
 
-# luxarch:dev-lane asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit dev-lane`.
+# luxarch:dev-lane asset v3 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit dev-lane`.
 # ── The compose dev lane: dev-pin brings the dev stack up on its pinned tag, then judges it ────────
 # Emitted by `luxarch --emit dev-lane`. Paste it directly BELOW the image block (v31 or later), in the
 # same makefile: the block's `dev-deploy` and `dev-pin` run its macros, every block target refuses
@@ -1892,11 +1885,33 @@ if [ -z "$$once" ] || [ -z "$$long" ]; then \
 else \
   $(dev_compose) up -d --wait --wait-timeout $(call sq,$(DEV_WAIT_TIMEOUT)) $$long || ib_rc=$$?; \
 fi; \
-$(dev_up_judge); \
+$(if $(strip $(DEV_RECREATE)),$(dev_up_judge_twice),$(dev_up_judge)); \
 if [ -n "$$once" ] && [ -n "$$long" ]; then \
   for s in $$once; do st=$$($(dev_compose) ps -a --format '{{.State}} {{.ExitCode}} {{.Label "com.docker.compose.oneoff"}}' "$$s" | awk '$$3 == "False" { print $$1, $$2 }' | sort -u); \
     [ "$$st" = "exited 0" ] || { echo "FAIL: the one-shot service $$s did not exit 0 (compose reports: $${st:-no container}), so the dev stack is not up"; exit 1; }; done; \
 fi$(foreach s,$(DEV_RECREATE),; $(call dev_recreate,$(s)))
+endef
+
+override define dev_recreate_sick
+case " $$ib_sick " in *" "$(call sq,$(1))" "*) $(call dev_recreate,$(1)); [ -z "$$ch" ] || ib_did="$$ib_did "$(call sq,$(1)) ;; esac
+endef
+# v3: with a DEV_RECREATE service in the stack, a failed judge is not always the verdict. On the config
+# it started with, such a service may not be able to serve this deploy (the app moved to an address
+# only the new one names): it fails, and a recreate that ran only after a passing judge would never
+# come, on any retry. So when every service that failed is one of DEV_RECREATE, failed by its health
+# check alone (it runs, on this deploy's configuration), each whose own config changed is recreated
+# on it, and if any was the stack is judged once more. Any other failure stands at once and recreates nothing: the rest of the
+# stack is not this deploy, or is broken, and an old app still serving behind its old proxy keeps it.
+override define dev_up_judge_twice
+ib_judge() { $(dev_up_judge); }; ib_try=1; set +e; ib_judge; ib_j=$$?; set -e; ib_try=; \
+if [ "$$ib_j" != 0 ]; then \
+  [ -z "$$ib_hard" ] || exit 1; \
+  for s in $$ib_sick; do case " "$(call sq,$(strip $(DEV_RECREATE)))" " in *" $$s "*) ;; *) exit 1 ;; esac; done; \
+  ib_did=$(foreach s,$(DEV_RECREATE),; $(call dev_recreate_sick,$(s))); \
+  [ -n "$$ib_did" ] || exit 1; \
+  echo "NOTE  the FAIL above is$$ib_did on the config it started with; it now runs the changed one, and the stack is judged again"; \
+  ib_judge; \
+fi
 endef
 
 # v1: what `up --wait` returned is not the verdict. Compose judged a service it did not recreate by
@@ -1912,7 +1927,7 @@ endef
 # `up`. When `up` itself failed, each container must also carry this deploy's configuration (compose's
 # config-hash label, against `config --hash`), or the failure stands, named.
 override define dev_up_judge
-ib_fail=; ib_wait=; ib_all=; ib_t=$(call sq,$(DEV_WAIT_TIMEOUT)); ib_sl=$(call sq,$(DEV_SETTLE)); ib_t0=$$(date +%s); \
+ib_fail=; ib_sick=; ib_hard=; ib_wait=; ib_all=; ib_t=$(call sq,$(DEV_WAIT_TIMEOUT)); ib_sl=$(call sq,$(DEV_SETTLE)); ib_t0=$$(date +%s); \
 ib_last() { docker inspect -f '{{with .State.Health}}{{range .Log}}{{.Start}}|{{.ExitCode}}{{println}}{{end}}{{end}}' "$$1" 2>/dev/null | grep -v '^[[:space:]]*$$' | tail -n 1 | tr ' ' '_'; }; \
 ib_said() { docker inspect -f '{{with .State.Health}}{{range .Log}}{{.Output}}{{end}}{{end}}' "$$1" 2>/dev/null | grep -v '^[[:space:]]*$$' | tail -n 1; }; \
 ib_until() { ib_iv=$$(docker inspect -f '{{if .Config.Healthcheck}}{{json .Config.Healthcheck.Interval}} {{json .Config.Healthcheck.Timeout}}{{end}}' "$$1" 2>/dev/null) || ib_iv=; \
@@ -1928,35 +1943,35 @@ for s in $$long; do \
     ib_st=$$(docker inspect -f '{{.RestartCount}} {{.State.Status}} {{with .State.Health}}{{.Status}}{{else}}none{{end}} {{.State.StartedAt}}' "$$i" 2>/dev/null) || ib_st=; \
     ib_n=$${ib_st%% *}; ib_r=$${ib_st#* }; ib_s=$${ib_r%% *}; ib_r=$${ib_r#* }; ib_hs=$${ib_r%% *}; ib_sa=$${ib_r#"$$ib_hs"}; ib_sa=$${ib_sa# }; \
     ib_pre=$$(printf '%s\n' "$$ib_snap" | awk -v i="$$ib_id" '$$1 == i { print $$2 }'); \
-    if [ -z "$$ib_id" ] || [ -z "$$ib_st" ] || [ "$$ib_s" != running ]; then echo "FAIL  $$s ($$i) is $${ib_s:-gone} after the deploy, not running"; ib_fail=1; continue; fi; \
-    [ "$${ib_pre:-0}" = "$$ib_n" ] || { echo "FAIL  $$s ($$i) restarted during the deploy (restart count $${ib_pre:-0}, then $$ib_n): it is crash-looping"; ib_fail=1; continue; }; \
+    if [ -z "$$ib_id" ] || [ -z "$$ib_st" ] || [ "$$ib_s" != running ]; then echo "FAIL  $$s ($$i) is $${ib_s:-gone} after the deploy, not running"; ib_fail=1; ib_hard=1; continue; fi; \
+    [ "$${ib_pre:-0}" = "$$ib_n" ] || { echo "FAIL  $$s ($$i) restarted during the deploy (restart count $${ib_pre:-0}, then $$ib_n): it is crash-looping"; ib_fail=1; ib_hard=1; continue; }; \
     if [ "$$ib_rc" != 0 ]; then ib_hl=$$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$$i" 2>/dev/null) || ib_hl=; \
-      [ -n "$$ib_h" ] && [ "$$ib_hl" = "$$ib_h" ] || { echo "FAIL  $$s ($$i) does not run this deploy's configuration: compose's wait failed before it was brought up to date"; ib_fail=1; continue; }; fi; \
+      [ -n "$$ib_h" ] && [ "$$ib_hl" = "$$ib_h" ] || { echo "FAIL  $$s ($$i) does not run this deploy's configuration: compose's wait failed before it was brought up to date"; ib_fail=1; ib_hard=1; continue; }; fi; \
     ib_all="$$ib_all $$s|$$i|$$ib_n|$$ib_sa"; \
     if [ "$$ib_hs" != none ]; then ib_by=$$(ib_until "$$i"); \
       if [ -n "$$ib_pre" ]; then ib_l=$$(ib_last "$$i") || ib_l=; ib_wait="$$ib_wait $$s|$$i|$$ib_by|$${ib_l%|*}"; else ib_wait="$$ib_wait $$s|$$i|$$ib_by|new"; fi; fi; \
   done; \
-  [ "$$ib_k" -gt 0 ] || [ "$$ib_rc" = 0 ] || { echo "FAIL  $$s: compose reports no container for it after the deploy"; ib_fail=1; }; \
+  [ "$$ib_k" -gt 0 ] || [ "$$ib_rc" = 0 ] || { echo "FAIL  $$s: compose reports no container for it after the deploy"; ib_fail=1; ib_hard=1; }; \
 done; \
 while [ -n "$$ib_wait" ]; do \
   ib_next=; for w in $$ib_wait; do s=$${w%%|*}; ib_r=$${w#*|}; i=$${ib_r%%|*}; ib_r=$${ib_r#*|}; ib_by=$${ib_r%%|*}; k=$${ib_r#*|}; ib_keep=; \
     if [ "$$k" = new ]; then ib_hs=$$(docker inspect -f '{{with .State.Health}}{{.Status}}{{end}}' "$$i" 2>/dev/null) || ib_hs=; \
-      case "$$ib_hs" in healthy) ;; starting) ib_keep=$$w ;; *) echo "FAIL  $$s ($$i) is $${ib_hs:-gone} by its own health check: $$(ib_said "$$i")"; ib_fail=1 ;; esac; \
+      case "$$ib_hs" in healthy) ;; starting) ib_keep=$$w ;; *) echo "FAIL  $$s ($$i) is $${ib_hs:-gone} by its own health check: $$(ib_said "$$i")"; ib_fail=1; ib_sick="$$ib_sick $$s" ;; esac; \
     else ib_l=$$(ib_last "$$i") || ib_l=; \
       if [ -z "$$ib_l" ] || [ "$${ib_l%|*}" = "$$k" ]; then ib_keep=$$w; \
       elif [ "$${ib_l##*|}" = 0 ]; then echo "$$s ($$i): healthy by a health check started after the deploy"; \
       else ib_keep="$$s|$$i|$$ib_by|$${ib_l%|*}"; fi; fi; \
     if [ -n "$$ib_keep" ]; then if [ "$$(date +%s)" -lt "$$ib_by" ]; then ib_next="$$ib_next $$ib_keep"; \
-      else ib_o=$$(ib_said "$$i") || ib_o=; echo "FAIL  $$s ($$i) passed no health check started after the deploy within $$((ib_by - ib_t0))s$${ib_o:+; its health check last said: $$ib_o}"; ib_fail=1; fi; fi; \
+      else ib_o=$$(ib_said "$$i") || ib_o=; echo "FAIL  $$s ($$i) passed no health check started after the deploy within $$((ib_by - ib_t0))s$${ib_o:+; its health check last said: $$ib_o}"; ib_fail=1; ib_sick="$$ib_sick $$s"; fi; fi; \
   done; ib_wait=$$ib_next; \
   [ -z "$$ib_wait" ] || sleep 1; \
 done; \
 ib_left=$$((ib_t0 + ib_sl - $$(date +%s))); [ -z "$$ib_all" ] || [ "$$ib_left" -le 0 ] || sleep "$$ib_left"; \
 for e in $$ib_all; do s=$${e%%|*}; ib_r=$${e#*|}; i=$${ib_r%%|*}; ib_r=$${ib_r#*|}; ib_n=$${ib_r%%|*}; ib_sa=$${ib_r#*|}; \
   ib_st=$$(docker inspect -f '{{.RestartCount}} {{.State.Status}} {{.State.StartedAt}}' "$$i" 2>/dev/null) || ib_st=; \
-  [ "$$ib_st" = "$$ib_n running $$ib_sa" ] || { echo "FAIL  $$s ($$i) did not stay up for $${ib_sl}s after the deploy (restart count $$ib_n, started $$ib_sa; then: $${ib_st:-gone}): it is crash-looping or was restarted"; ib_fail=1; }; \
+  [ "$$ib_st" = "$$ib_n running $$ib_sa" ] || { echo "FAIL  $$s ($$i) did not stay up for $${ib_sl}s after the deploy (restart count $$ib_n, started $$ib_sa; then: $${ib_st:-gone}): it is crash-looping or was restarted"; ib_fail=1; ib_hard=1; }; \
 done; \
-if [ -n "$$ib_fail" ]; then [ "$$ib_rc" = 0 ] || ib_up_why "$${long:-$$svcs}"; exit 1; fi; \
+if [ -n "$$ib_fail" ]; then [ "$$ib_rc" = 0 ] || ib_up_why "$${long:-$$svcs}"; [ -z "$${ib_try:-}" ] || return 1; exit 1; fi; \
 [ "$$ib_rc" = 0 ] || echo "NOTE  compose's wait failed (exit $$ib_rc) on a health status recorded before this deploy; every service runs this deploy's configuration and passed a health check started after it"
 endef
 
@@ -2047,6 +2062,37 @@ if [ -z "$$ib_ms" ]; then ib_ms=$$(printf '%s\n' "$$ib_mm" | awk -v img=$(call s
   [ -n "$$ib_ms" ] || { echo "REFUSING: DEV_MIGRATE is set ("$(call sq,$(strip $(DEV_MIGRATE)))"), and no service of the dev stack runs "$(call sq,$(call img_base,$(IMAGE_PRIMARY)))":$$t to run it in: set DEV_MIGRATE_SERVICE to the service whose image holds the migrations; nothing written"; exit 1; }; \
 else printf '%s\n' "$$ib_mm" | awk -v s="$$ib_ms" '/^[^ ]/ { top = $$0; next } top == "services:" && $$0 == "  " s ":" { f = 1 } END { exit !f }' || { echo "REFUSING: DEV_MIGRATE_SERVICE is $$ib_ms, which the dev stack does not run; nothing written"; exit 1; }; fi; ib_dn=$$(printf '%s\n' "$$ib_mm" | awk -v s="$$ib_ms" 'function flush() { if (n != "" && req) print n; n = "" } /^[^ ]/ { flush(); top = $$0; next } top != "services:" { next } /^  [^ ]/ { flush(); in_s = ($$1 == s ":"); d = 0; next } in_s && /^    [^ ]/ { flush(); d = ($$0 == "    depends_on:"); next } in_s && d && /^      [^ ]/ { flush(); n = $$1; sub(/:$$/,"", n); req = 1; next } in_s && d && $$0 == "        required: false" { req = 0 } END { flush() }'); ib_do=$$(printf '%s\n' "$$ib_mm" | awk -v s="$$ib_ms" -v need=" $$(echo $$ib_dn) " '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { c = $$1; sub(/:$$/, "", c); d = 0; next } /^    [^ ]/ { d = (c == s && $$0 == "    depends_on:"); if ($$1 == "restart:") { r = $$2; gsub(/["\047]/, "", r); R[c] = r } next } d && /^      [^ ]/ { n = $$1; sub(/:$$/, "", n); next } d && $$0 == "        condition: service_completed_successfully" { T[n] = 1 } END { for (x in T) if (index(need, " " x " ") && (!(x in R) || R[x] == "no" || R[x] ~ /^on-failure/)) print x }' | sort); ib_dr=$$(printf '%s\n' "$$ib_mm" | awk '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { c = $$1; sub(/:$$/, "", c); next } /^    restart: / { r = $$2; gsub(/["\047]/, "", r); if (r ~ /^on-failure/) print c }'); ib_dl=$$(printf '%s\n' $$ib_dn | awk -v once=" $$(echo $$ib_do) " '$$0 != "" && index(once, " " $$0 " ") == 0')
 endef
+# v3: a deploy that would recreate a network the stack is attached to refuses before anything stops,
+# before the pin is written and (dev-deploy) before the build. Compose recreates a project network
+# whose definition changed (an edited subnet or ip_range, a rename): it stops the containers of the
+# services it was asked for, then removes the network. Asked for the migration's database alone, it
+# stops it, cannot remove a network the app still holds, and leaves it down under the running app.
+# Compose itself is asked: `--dry-run create --no-recreate` of the whole stack changes
+# nothing and prints the networks it would remove (its own rule: the hash of the definition against
+# the live network's com.docker.compose.config-hash label; an external network, and one with no such
+# label, is never recreated). One no container is on, a stopped one included, is left to compose: a
+# container that exited keeps the removed network's id and cannot start again. The step named is
+# compose's `down` by project name, run where no compose file is: it goes by compose's labels, so it
+# also takes what this compose file does not name (a removed service, another profile's, a renamed
+# network), which a `down` of this file leaves in place, and any other stack of the same project (a
+# second dev stack, a demo), so every container it takes is listed. It leaves a `compose run`
+# container running, and the network with it, so those are named first. The output form is
+# set here, since a COMPOSE_PROGRESS in the shell would hide the lines read. Never model the rule
+# here: compose changes it between versions.
+override define dev_networks_plan
+--dry-run create --no-recreate < /dev/null 2>&1
+endef
+override define dev_networks_judge
+ib_nb=; for ib_n in $$(printf '%s\n' "$$ib_np" | grep -oE 'Network [^ ]+ +Remov(ing|ed)' | awk '{ print $$2 }' | sort -u); do \
+  ib_na=$$(docker ps -a --filter "network=$$ib_n" --format '{{.Names}}' < /dev/null 2>/dev/null) || ib_na="what docker could not list"; \
+  [ -z "$$ib_na" ] || ib_nb="$$ib_nb $$ib_n (attached: $$(echo $$ib_na))"; done; \
+[ -z "$$ib_nb" ] || { ib_pj=$$($(dev_compose) config < /dev/null 2>/dev/null | sed -n 's/^name: *//p' | head -n 1 | tr -d "\"'") || ib_pj=; ib_po=$$(docker ps -a --filter "label=com.docker.compose.project=$$ib_pj" --filter label=com.docker.compose.oneoff=True --format '{{.Names}}' < /dev/null 2>/dev/null) || ib_po=; ib_pa=$$(docker ps -a --filter "label=com.docker.compose.project=$$ib_pj" --filter label=com.docker.compose.oneoff=False --format '{{.Names}}' < /dev/null 2>/dev/null) || ib_pa="what docker could not list"; echo "REFUSING: this deploy changes the definition of a network the dev stack is running on, and compose would stop the containers on it to recreate it:$$ib_nb. Nothing is stopped, migrated or written. It needs one step, once, when the dev stack may be down, and it is the operator's to run. It keeps the named volumes, and takes down every container of the project ($$(echo $$ib_pa)): start any other stack among them again afterwards. $${ib_po:+It leaves the compose run container(s) $$(echo $$ib_po) on the network: first let each finish, or remove it (docker rm -f). }From a directory that holds no compose file (your home directory), run: "$(call sq,$(if $(filter-out local,$(IB_DEV_HOST)),DOCKER_HOST=ssh://$(IB_DEV_HOST) ))"docker compose -p $${ib_pj:-<project>} down. Then deploy again. A container listed that is not this stack's is disconnected first (docker network disconnect)"; exit 1; }
+endef
+override define dev_networks
+ib_np=$$(COMPOSE_PROGRESS=plain COMPOSE_ANSI=never $(dev_migrate_compose) $(dev_networks_plan)) || { \
+  echo "REFUSING: compose could not plan this deploy at TAG=$$t, so nothing shows whether it would recreate a network under the running stack; nothing is stopped, migrated or written. Run: "$(call sq,$(if $(filter-out local,$(IB_DEV_HOST)),DOCKER_HOST=ssh://$(IB_DEV_HOST) ))"TAG=$$t "$(call sq,$(dev_compose) --dry-run create --no-recreate)", to see why (not printed here: compose's messages carry values)"; exit 1; }; \
+$(dev_networks_judge)
+endef
 # v30: pin_env_tag's `$(6)` hooks: the migration (dev-pin), and the check before the build (dev-deploy).
 # v2: what the migration's service depends on is started first, recreating nothing. A dependency it
 # declares one-shot (`condition: service_completed_successfully`, restart `no` or `on-failure`, as
@@ -2056,6 +2102,7 @@ endef
 # A one-shot is judged by its own containers (compose's oneoff label False), never a `compose run`
 # of it left behind, here and in dev_up; one that restarts on-failure is waited for until it exits 0.
 override define dev_migrate
+$(dev_networks); \
 if [ -n $(call sq,$(strip $(DEV_MIGRATE))) ]; then $(dev_migrate_service); \
   ib_fx=$$(printf '%s\n' "$$ib_mm" | awk -v s="$$ib_ms" '/^[^ ]/ { top = $$0; in_s = 0; print; next } top == "services:" && /^  [^ ]/ { in_s = ($$1 == s ":"); print; next } in_s && /^ +(ipv4_address|ipv6_address|mac_address):/ { next } { print }'); \
   if [ -n "$$ib_dn" ]; then echo "starting what the migration in $$ib_ms needs, recreating nothing: $$(echo $$ib_dn)"; if [ -n "$$ib_dl" ]; then $(dev_migrate_compose) up -d --no-recreate --wait --wait-timeout $(call sq,$(DEV_WAIT_TIMEOUT)) $$ib_dl < /dev/null || { ib_bad=$$($(dev_migrate_compose) ps -a --format '{{.Service}} {{.State}} {{.Health}}' < /dev/null | awk -v need=" $$(echo $$ib_dl) " 'index(need, " " $$1 " ") && !($$2 == "running" && ($$3 == "" || $$3 == "healthy")) { printf "%s ", $$1 }'); echo "REFUSING: what the migration in $$ib_ms needs is not healthy in the dev stack after starting it: $${ib_bad:-$$(echo $$ib_dl)}(see above); nothing written"; exit 1; }; fi; if [ -n "$$ib_do" ]; then $(dev_migrate_compose) up -d --no-recreate $$ib_do < /dev/null || { echo "REFUSING: compose could not start the one-shot service(s) the migration in $$ib_ms needs in the dev stack: $$(echo $$ib_do) (see above); nothing written"; exit 1; }; ib_t0=$$(date +%s); for ib_o in $$ib_do; do while ib_st=$$($(dev_migrate_compose) ps -a --format '{{.State}} {{.ExitCode}} {{.Label "com.docker.compose.oneoff"}}' "$$ib_o" < /dev/null | awk '$$3 == "False" { print $$1, $$2 }' | sort -u) && [ -n "$$ib_st" ] && { printf '%s\n' "$$ib_st" | grep -qv '^exited ' || { [ "$$ib_st" != "exited 0" ] && case " $$(echo $$ib_dr) " in *" $$ib_o "*) true ;; *) false ;; esac; }; } && [ $$(($$(date +%s) - ib_t0)) -lt $(call sq,$(DEV_WAIT_TIMEOUT)) ]; do sleep 1; done; [ "$$ib_st" = "exited 0" ] || { echo "REFUSING: the one-shot service $$ib_o, which the migration in $$ib_ms needs to have completed (service_completed_successfully), did not exit 0 in the dev stack within "$(call sq,$(DEV_WAIT_TIMEOUT))"s of starting it (compose reports: $${ib_st:-no container}); nothing written"; exit 1; }; done; fi; fi; echo "migrating: "$(call sq,$(strip $(DEV_MIGRATE)))" in $$ib_ms at TAG=$$t, before the stack restarts on it"; \
@@ -2063,7 +2110,10 @@ if [ -n $(call sq,$(strip $(DEV_MIGRATE))) ]; then $(dev_migrate_service); \
     echo "FAIL  the migration ("$(call sq,$(strip $(DEV_MIGRATE)))" in $$ib_ms at TAG=$$t) failed: nothing is written to $$f and the stack is not restarted, so it keeps running the build it ran. Fix the migration, then deploy again"; exit 1; }; \
 else echo "migrations: none run (DEV_MIGRATE is empty: no alembic.ini at the first image's build context; set DEV_MIGRATE to the command that applies this image's migrations)"; fi
 endef
+# v3: dev-deploy's early look at the networks, before the build: at the tag the env file holds, since
+# the new one is not published yet. A plan compose cannot make here is judged by dev-pin.
 override define ib_pin_dry
+ib_np=$$(env -u TAG COMPOSE_PROGRESS=plain COMPOSE_ANSI=never $(dev_compose) $(dev_networks_plan)) || ib_np=; $(dev_networks_judge); \
 $(if $(strip $(DEV_MIGRATE)),$(dev_migrate_service); )exit 0
 endef
 # luxarch:dev-lane end - DO NOT edit this marker line: the image block's runtime guard reads its range.
@@ -2667,40 +2717,460 @@ prod-down: ## Stop prod stack
 prod-restart: ## Restart prod stack
 	$(PROD_DC) restart
 
-prod-logs: ## Follow prod logs
-	$(PROD_DC) logs -f
-
-prod-ps: ## Prod container status
-	$(PROD_DC) ps
-
 ##@ Prod — remote deploy (set PROD_NODE=<host>)
 
-check-prod-node:
-	@test -n "$(PROD_NODE)" || { echo "Set PROD_NODE=<host> (e.g. make prod-deploy PROD_NODE=collector01.example.com)"; exit 1; }
+# The remote deploy is luxarch's block, below. The node has no fleet default: name it on the
+# command line (`make prod-deploy PROD_NODE=collector01.example.com`) or in Makefile.local. It pulls
+# the public image. The collector serves no HTTP, so its container proves the deploy. The node keeps
+# the env file as `.env`, so the .env.prod sent there sets ENV_FILE=.env (docs/deployment.md).
+PROD_DIR ?= /opt/kasa-collector
+PROD_IMAGE := $(PUBLIC_REGISTRY)/$(IMAGE_NAME)
+PROD_PROFILES := collector
+PROD_CONTAINERS := kasa-collector
+# The collector runs as uid 1000: a data directory the deploy creates (OUTPUT_DIR) belongs to it.
+PROD_DATA_OWNER := 1000:1000
 
-prod-init: check-prod-node ## One-time: create the output data dir on the node (owned by appuser:1000)
-	$(PROD_SSH) 'mkdir -p $(PROD_DIR)/output && chown -R 1000:1000 $(PROD_DIR)/output'
-	@printf "✓ output dir created on $(PROD_NODE)\n"
+# luxarch:prod-deploy asset v11 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit prod-deploy`.
+# ── Prod: deploy a RELEASED version to the prod node over SSH, then prove it is live ──────────────
+# Emitted by `luxarch --emit prod-deploy`; paste below the image block (it uses VERSION, RELEASE_IMAGE,
+# sq and pin_env_tag from there). `prod-sync` and `prod-deploy` are the fleet's target names
+# (FLEET-BUILD-DEPLOY-STANDARD), and three repos each hand-wrote them: two different answers to quoting
+# across two ssh hops, and one deploy that ended at `up -d` and never looked at what prod served.
+#
+# NO HOSTS LIVE HERE. The topology is a FACT of the operator's network, and in a public repo it is
+# private: set PROD_JUMP / PROD_NODE / PROD_DIR in the gitignored Makefile.local. Every value that
+# reaches a shell is checked first, and every remote step is a SCRIPT on stdin to `sh -s`, never a
+# command line: each ssh hop re-parses a command line (`ssh jump ssh node 'a; b'` ran `b` on the jump
+# host). Each target is ONE `set -e` shell, so no refusal can be skipped (`make -i` included).
+#
+#   make release            # :$(VERSION) built, scanned, pushed (the image block)
+#   make prod-deploy        # run make check here (v8) and refuse a red, refuse an unpublished
+#                           # :$(VERSION), pin TAG, send compose.yml + the env
+#                           # file + PROD_FILES, pull, create missing data directories, recreate,
+#                           # wait healthy, verify the live version (or, for a stack that serves no
+#                           # HTTP, its containers: PROD_CONTAINERS)
+#   git checkout v<older> && make prod-deploy VERSION=<older> PROD_MIGRATE=   # the rollback: the
+#                           # same path, to a version already released, from that release's own
+#                           # commit (any other refuses it), without its migrations (they do not
+#                           # know the newer head the database is at)
+#
+# Settings are `?=` defaults: override them above this block, or in Makefile.local for the hosts.
+#
+# v8: THE WHOLE GATE BEFORE PROD. The land queue's gate runs only the tests a change can reach
+# (check-gate v12's `make land-gate`), so the whole suite runs here: `make prod-deploy` first runs
+# `make check` on this checkout, every leg, once the registry has said what :$(VERSION) is, and a red
+# refuses the deploy before anything is pinned or sent to the node. The check gate's record of each leg that passed on this tree
+# (a clean checkout, within 24 hours) makes a commit `make check` already passed cost nothing. It runs
+# as make itself (MAKE_COMMAND, as make sets it), on this makefile, never `$(MAKE)`: a recipe line
+# naming that runs even under `make -n`, which would deploy. And the image is the commit the gate
+# judged: every image of :$(VERSION) that carries an `org.opencontainers.image.revision` label (the
+# image block stamps it from BUILD_COMMIT) must name this checkout's HEAD, or the deploy refuses
+# before anything is sent. Deploy a release from a checkout of its tag (`git checkout v<VERSION>`), a
+# rollback (`VERSION=<older>`) included. There `make check` is not run again: when git resolves the tag
+# `v$(VERSION)` to HEAD and every image carries a revision label naming HEAD, `make release` (image
+# block v32) ran `make check` on that very commit before it built them, and an incident rollback does
+# not wait on a full suite. Only where this makefile carries the image block at v32 or later (whose
+# `make release` runs that check): beside an older block, or none, every deploy runs `make check`. Any
+# other HEAD runs `make check`.
 
-prod-sync: check-prod-node ## Push compose.yml + .env.prod to the node (repo is source of truth)
-	rsync -az --chown=1000:1000 compose.yml .env.prod $(PROD_USER)@$(PROD_NODE):$(PROD_DIR)/
-	@printf "✓ synced config to $(PROD_NODE):$(PROD_DIR)\n"
+# Setting: the jump host prod is reached through (empty: ssh straight to the node) -------------------
+PROD_JUMP ?=
+# Setting: how the jump is made. `proxyjump` (ssh -J) is ONE encrypted session from here to the node:
+# the jump host relays bytes it cannot read. `nested` runs a second ssh ON the jump host, for a node
+# that trusts only the jump host's key; the jump host then holds that key and sees the stream in the
+# clear, the env file's secrets included. Use it only where the jump host is yours to trust ----------
+PROD_JUMP_MODE ?= proxyjump
+# Setting: the prod node, as ssh names it (a host, an address, or a Host alias in ~/.ssh/config) -----
+PROD_NODE ?=
+# Setting: the login on the node ---------------------------------------------------------------------
+PROD_USER ?= root
+# Setting: the stack's directory on the node (absolute, never `/`) -----------------------------------
+PROD_DIR ?=
+# Setting: the LOCAL env file prod runs with. It holds secrets, so it is gitignored; it is sent to the
+# node as `.env`, so a plain `docker compose up` there still has TAG after a reboot ------------------
+PROD_ENV_FILE ?= .env.prod
+# Setting: the image prod's compose pulls, without the tag. A repo whose prod pulls the public copy
+# (`make release-public`) sets it to that copy ---------------------------------------------------------
+PROD_IMAGE ?= $(RELEASE_IMAGE)
+# Setting: the compose profiles prod runs (or COMPOSE_PROFILES in the env file) -----------------------
+PROD_PROFILES ?=
+# Setting: the public address prod serves, the path whose JSON names the running version, and the key
+# that holds it (`{"version": "1.2.3"}`). Another field that happens to hold the version is not it ----
+PROD_URL ?=
+PROD_VERSION_PATH ?= /health
+PROD_VERSION_KEY ?= version
+# Setting (v11): the prod containers whose own image and HEALTHCHECK prove the release, by container
+# name. A stack that serves no HTTP (a collector, a poller) has no PROD_URL: it declares that, with
+# `[dev_host] front = "none"` in the committed .luxarch.toml, and names each container that runs its
+# image here. After the recreate each must be a container of this stack, run the image whose
+# org.opencontainers.image.version label is VERSION and whose .revision label is this checkout's
+# commit, pass a health check of its own that started after the deploy, and stay up PROD_SETTLE
+# seconds. Without that declaration an empty PROD_URL refuses, whatever is named here: an app that
+# serves HTTP proves what it serves. Set beside PROD_URL, both are proved ---------------------------
+PROD_CONTAINERS ?=
+# Setting: seconds `up --wait` may take before the deploy fails ---------------------------------------
+PROD_WAIT ?= 180
+# Setting (v5): seconds every running prod container must then stay up, with the same restart count
+# and start time, before `prod-health` passes it (a crash loop is running between its restarts) -----
+PROD_SETTLE ?= 10
+# Setting (v4): the command that applies the release's database migrations on the node, once, after
+# the pull and before the recreate, in a throwaway container of PROD_MIGRATE_SERVICE (default: the
+# first service that runs PROD_IMAGE at :VERSION). v3 recreated the stack on the new image and never
+# migrated, so new code served against the old schema. A failed migration stops the deploy before
+# anything is recreated: prod keeps running the build it ran. Default: `alembic upgrade head` when the
+# first image's build context holds alembic.ini. A rollback passes `PROD_MIGRATE=` (above) -------------------
+PROD_MIGRATE ?= $(if $(wildcard $(or $(call img_context,$(IMAGE_PRIMARY)),.)/alembic.ini),alembic upgrade head)
+PROD_MIGRATE_SERVICE ?=
+# Setting (v7): the tracked FILES a deployed service bind-mounts (`scripts/backup.sh`, `nginx/nginx.conf`),
+# as paths from the repo root. prod-sync and prod-deploy send each one to the same path under PROD_DIR,
+# beside compose.yml: committed (tracked, no uncommitted edit), checksummed on the node, with git's mode
+# (755 or 644), and installed only when it, compose.yml and the env file have ALL arrived intact. A
+# bind mount of a tracked path the list does not name is refused (require_prod_mounts) ---------------
+PROD_FILES ?=
+# Setting (v7): the owner (`uid` or `uid:gid`, numbers) prod-deploy gives each bind-mounted data
+# directory it creates on the node. A missing mount source under PROD_DIR is created before the
+# migration and the recreate (docker would create it root-owned, which an app running as another user
+# cannot write); only what it creates is chowned (an existing directory, an NFS one included, is left
+# as it is), which needs PROD_USER to be root on the node: a failed chown removes the directory it
+# made and fails, so the re-run tries again. Empty: created as PROD_USER, as docker would -------------
+PROD_DATA_OWNER ?=
 
-prod-deploy: check-prod-node ## Pull the pinned release + recreate the collector on the node (run release first)
-	$(PROD_SSH) '$(PROD_REMOTE_DC) pull && $(PROD_REMOTE_DC) up -d'
-	@printf "✓ deployed to $(PROD_NODE)\n"
+# Remote compose commands read nothing from stdin: the script itself arrives on stdin, and a command
+# that read it would swallow the steps after it.
+PROD_COMPOSE = docker compose -f compose.yml $(foreach p,$(PROD_PROFILES),--profile $(call sq,$(p)))
+# BatchMode, so a missing key fails instead of prompting inside a pipe; `--` ends the options, so no
+# value can be read as one.
+PROD_SSH = $(if $(strip $(PROD_JUMP)),$(if $(filter nested,$(PROD_JUMP_MODE)),ssh -o BatchMode=yes -- $(call sq,$(PROD_JUMP)) ssh -o BatchMode=yes ,ssh -o BatchMode=yes -J $(call sq,$(PROD_JUMP)) ),ssh -o BatchMode=yes )-- $(call sq,$(PROD_USER)@$(PROD_NODE)) sh -s
 
-prod-status: check-prod-node ## Container status on the node
-	$(PROD_SSH) '$(PROD_REMOTE_DC) ps'
+# Every value that reaches a shell, here or on the node, is checked first: a name, an address, a
+# number or a path, nothing a shell would read as syntax and nothing ssh would read as an option.
+# v5: compose.yml is the committed one (tracked, no uncommitted edit): it is what reaches prod.
+define require_prod
+for v in $(call sq,PROD_NODE=$(PROD_NODE)) $(call sq,PROD_USER=$(PROD_USER)) $(call sq,PROD_DIR=$(PROD_DIR)); do \
+  [ -n "$${v#*=}" ] || { echo "REFUSING: $${v%%=*} is unset: set PROD_JUMP / PROD_NODE / PROD_DIR in Makefile.local (gitignored)"; exit 1; }; \
+done; \
+for v in $(call sq,PROD_JUMP=$(PROD_JUMP)) $(call sq,PROD_NODE=$(PROD_NODE)) $(call sq,PROD_USER=$(PROD_USER)); do \
+  case "$${v#*=}" in -*|*[!A-Za-z0-9@._:-]*) echo "REFUSING: $${v%%=*} is not a plain host or login: $${v#*=}"; exit 1;; esac; \
+done; \
+case $(call sq,$(PROD_JUMP_MODE)) in proxyjump|nested) ;; *) echo "REFUSING: PROD_JUMP_MODE is proxyjump or nested, not "$(call sq,$(PROD_JUMP_MODE)); exit 1;; esac; \
+case $(call sq,$(PROD_DIR)) in /*[!/]*) ;; *) echo "REFUSING: PROD_DIR must be an absolute path on the node, and not /"; exit 1;; esac; \
+case $(call sq,$(PROD_DIR)) in *[!A-Za-z0-9/._-]*|*..*) echo "REFUSING: PROD_DIR is not a plain path: "$(call sq,$(PROD_DIR)); exit 1;; esac; \
+for c in $(call sqw,$(PROD_CONTAINERS)); do case "$$c" in [A-Za-z0-9]*) ;; *) echo "REFUSING: PROD_CONTAINERS holds a word that is not a container name: $$c"; exit 1;; esac; case "$$c" in *[!A-Za-z0-9_.-]*) echo "REFUSING: PROD_CONTAINERS holds a word that is not a container name: $$c"; exit 1;; esac; done; \
+case $(call sq,$(PROD_WAIT)) in ''|*[!0-9]*) echo "REFUSING: PROD_WAIT is a number of seconds, not "$(call sq,$(PROD_WAIT)); exit 1;; esac; \
+case $(call sq,$(PROD_SETTLE)) in ''|*[!0-9]*) echo "REFUSING: PROD_SETTLE is a whole number of seconds, not "$(call sq,$(PROD_SETTLE)); exit 1;; esac; \
+for p in $(call sqw,$(PROD_PROFILES)); do case "$$p" in -*|*[!A-Za-z0-9_.-]*) echo "REFUSING: PROD_PROFILES holds a word that is not a profile name: $$p"; exit 1;; esac; done; \
+for v in $(call sq,VERSION=$(VERSION)) $(call sq,PROD_IMAGE=$(PROD_IMAGE)); do case "$${v#*=}" in ''|-*|*[!A-Za-z0-9@._:/-]*) echo "REFUSING: $${v%%=*} is not a plain version or image reference: $${v#*=}"; exit 1;; esac; done; \
+case $(call sq,$(PROD_ENV_FILE)) in ''|-*|*[!A-Za-z0-9._/-]*) echo "REFUSING: PROD_ENV_FILE must be one plain path (letters, digits, . _ / -), not "$(call sq,$(PROD_ENV_FILE)); exit 1;; esac; \
+case $(call sq,$(PROD_DATA_OWNER)) in '') ;; *[!0-9:]*|:*|*:|*:*:*) echo "REFUSING: PROD_DATA_OWNER is a numeric uid or uid:gid, not "$(call sq,$(PROD_DATA_OWNER)); exit 1;; esac; \
+pf_seen=; for f in $(call sqw,$(PROD_FILES)); do \
+  case "$$f" in -*|/*|.|..|./*|../*|*/|*//*|*/./*|*/../*|*/.|*/..|*[!A-Za-z0-9._/-]*) echo "REFUSING: PROD_FILES holds a word that is not a plain path from the repo root (letters, digits, . _ / -; no leading /, no . or .. part): $$f"; exit 1;; esac; \
+  case "$$f" in compose.yml|compose.yaml|.env|.prod-files-changed|*.new) echo "REFUSING: PROD_FILES may not name $$f: the node's compose.yml, .env, .prod-files-changed and the .new files the sync writes are the block's own"; exit 1;; esac; \
+  case " $$pf_seen " in *" $$f "*) echo "REFUSING: PROD_FILES names $$f twice: name each file once"; exit 1;; esac; pf_seen="$$pf_seen $$f"; \
+  [ -f "$$f" ] && [ ! -L "$$f" ] || { echo "REFUSING: PROD_FILES names $$f, which is not a regular file here (a directory or a link is not sent: name each file)"; exit 1; }; \
+  git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1 || { echo "REFUSING: PROD_FILES names $$f, which is not tracked by git: what reaches prod is what the repo commits"; exit 1; }; \
+  git diff --quiet HEAD -- "$$f" 2>/dev/null || { echo "REFUSING: PROD_FILES names $$f, which has changes that are not committed, which a deploy would put live unreviewed: commit them, then deploy"; exit 1; }; \
+done; \
+[ -f compose.yml ] || { echo "REFUSING: no compose.yml here to send"; exit 1; }; \
+git ls-files --error-unmatch -- compose.yml >/dev/null 2>&1 || { echo "REFUSING: compose.yml is not tracked by git: the prod stack is what the repo commits"; exit 1; }; \
+git diff --quiet HEAD -- compose.yml 2>/dev/null || { echo "REFUSING: compose.yml has changes that are not committed, which a deploy would put live unreviewed: commit them, then deploy"; exit 1; }; \
+[ -f $(call sq,$(PROD_ENV_FILE)) ] || { echo "REFUSING: "$(call sq,$(PROD_ENV_FILE))" is missing: it is the env prod runs with (gitignored); create it from .env.example"; exit 1; }
+endef
 
-prod-logs-remote: check-prod-node ## Follow collector logs on the node
-	$(PROD_SSH) '$(PROD_REMOTE_DC) logs --tail=100 -f'
+# v11: what proves the deploy: PROD_URL, or the containers of a stack whose committed .luxarch.toml
+# declares that it serves no HTTP. Reads the commit named by the shell variable pn_ref.
+define prod_no_http
+git show "$$pn_ref:.luxarch.toml" 2>/dev/null | awk '/^[[:space:]]*\[/ { s = ($$0 ~ /^[[:space:]]*\[dev_host\]/); next } s && /^[[:space:]]*front[[:space:]]*=[[:space:]]*"none"([[:space:]]|$$)/ { f = 1 } END { exit !f }'
+endef
+define require_prod_proof
+[ -n $(call sq,$(strip $(PROD_URL))) ] || { pn_ref=HEAD; $(prod_no_http) && [ -n $(call sq,$(strip $(PROD_CONTAINERS))) ]; } || { \
+  echo "REFUSING: PROD_URL is unset, so nothing can prove the deploy is live. An app that serves HTTP sets PROD_URL := https://<its prod name>. A stack that serves none (a collector, a poller) commits both: front = \"none\" under [dev_host] in .luxarch.toml, and PROD_CONTAINERS := <each container that runs its image> above this block"; exit 1; }
+endef
 
-prod-health: check-prod-node ## Run the in-container health check on the node
-	$(PROD_SSH) '$(PROD_REMOTE_DC) exec -T kasa-collector python3 -m app.health.check'
+# v5: prod-sync installs compose.yml, the env file (as .env) and, v7, the PROD_FILES on the node, nothing
+# more, so a deployed service that bind-mounts a path the repo TRACKS and PROD_FILES does not declare
+# (`./nginx/nginx.conf`, `./nginx/conf.d`) finds nothing there: on a fresh node docker creates an empty
+# directory in its place and the service fails at `up`, and on an older one a stale copy runs while the
+# new config never ships. v7: a mount of exactly a declared file passes (it is sent); a directory, or a
+# path written any other way (`./a/../a/b`), or holding a space, is still judged by what git tracks under
+# it; each mount is one line, and a `source:` compose folds past 80 columns is read whole. Refused before
+# anything is sent, pushed or pulled, naming each service and mount, from compose's own model of the
+# services PROD_PROFILES deploys, resolved as the node resolves them (compose.yml beside the env file as
+# .env; the long `type: bind` form `config` prints, or a short `./src:dst`).
+# A mount of an absolute path outside the checkout (a socket, /srv/data), or of a path under it that git
+# does not track (a data directory the node creates and keeps: `./data`, `./logs`), is the node's own and
+# passes; a directory with any tracked file under it (a `.gitkeep`) is tracked.
+define require_prod_mounts
+pm_d=$$(mktemp -d) && cp compose.yml "$$pm_d/compose.yml" && cp $(call sq,$(PROD_ENV_FILE)) "$$pm_d/.env" || { echo "REFUSING: could not copy compose.yml and "$(call sq,$(PROD_ENV_FILE))" to read the model the node resolves"; exit 1; }; \
+pm_model=$$(cd "$$pm_d" && TAG=$(call sq,$(VERSION)) docker compose -f compose.yml --env-file .env $(foreach p,$(PROD_PROFILES),--profile $(call sq,$(p))) config 2>/dev/null) || pm_model=; pm_dd=$$(cd "$$pm_d" && pwd -P); rm -rf "$$pm_d"; \
+[ -n "$$pm_model" ] || { echo "REFUSING: compose cannot resolve the stack from compose.yml and "$(call sq,$(PROD_ENV_FILE))" as the node holds them (at TAG="$(call sq,$(VERSION))"), so nothing shows what the node would mount (run its config to see why; not printed here: it carries values)"; exit 1; }; \
+pm_here=$$(pwd -P); pm_bad=$$(printf '%s\n' "$$pm_model" | awk -v here="$$pm_here" -v cur=$(call sq,$(CURDIR)) -v node="$$pm_dd" -v nd="$$pm_d" 'function in_(x, d) { return d != "" && (x == d || index(x, d "/") == 1) } function rel(x) { if (in_(x, node)) return "." substr(x, length(node) + 1); if (in_(x, nd)) return "." substr(x, length(nd) + 1); if (in_(x, here)) return "." substr(x, length(here) + 1); if (in_(x, cur)) return "." substr(x, length(cur) + 1); return x } function under(x) { return x ~ /^\.\.?(\/|$$)/ || in_(x, here) || in_(x, cur) || in_(x, node) || in_(x, nd) } function flush() { if (pend != "" && under(pend)) printf "%s:%s\n", s, rel(pend); pend = ""; cont = 0 } /^[^ ]/ { flush(); top = $$0; next } top != "services:" { next } /^  [^ ]/ { flush(); s = $$1; sub(/:$$/, "", s); vol = 0; next } /^    [^ ]/ { flush(); vol = ($$0 == "    volumes:"); next } !vol { next } /^      - type: / { flush(); t = $$3; next } /^        source: / { src = $$0; sub(/^        source: /, "", src); gsub(/^["\047]|["\047]$$/, "", src); if (t == "bind") { pend = src; cont = 1 } next } cont && /^          [^ ]/ { x = $$0; sub(/^ +/, "", x); pend = pend " " x; next } { cont = 0 } /^      - / { flush(); v = $$0; sub(/^      - /, "", v); gsub(/^["\047]|["\047]$$/, "", v); src = v; sub(/:.*/, "", src); if (index(v, ":")) pend = src; next } END { flush() }'); \
+pm_ifs=$$IFS; IFS=$$(printf '\n_'); IFS=$${IFS%_}; pm_hit=; for e in $$pm_bad; do pm_p=$${e#*:}; pm_p=$${pm_p#./}; case "$$pm_p" in *' '*) ;; *) case " "$(call sq,$(strip $(PROD_FILES)))" " in *" $$pm_p "*) continue;; esac;; esac; if [ -n "$$(git ls-files -- "$${pm_p:-.}" 2>/dev/null | head -n 1)" ]; then pm_hit="$$pm_hit $$e"; fi; done; IFS=$$pm_ifs; \
+[ -z "$$pm_hit" ] || { echo "REFUSING: a deployed service bind-mounts a path the repo tracks ($${pm_hit# }) that PROD_FILES does not declare, and prod-sync installs only compose.yml, .env and the PROD_FILES on the node: there it is an empty directory, or a stale copy. Declare each tracked FILE the service mounts above this block (PROD_FILES := scripts/backup.sh nginx/nginx.conf) and mount that file, not the directory holding it: prod-sync then sends it beside compose.yml, checksummed. A data directory the node keeps for itself is not tracked: drop it from git (a .gitkeep too), or use a named volume"; exit 1; }
+endef
 
-prod-rollback: check-prod-node ## List image tags cached on the node for rollback
-	$(PROD_SSH) 'docker images $(REGISTRY)/$(IMAGE_NAME) --format "table {{.Tag}}\t{{.CreatedAt}}"'
+# Write the remote script that installs compose.yml, the env file (as `.env`) and, v7, each PROD_FILES
+# file (at its repo path, with git's mode). All land as `.new` files and are checksummed on the node,
+# and only when ALL verify are they moved into place, so the live set is never half old, half new; a
+# failure removes the `.new` files (the env one holds secrets). v7: where a declared file goes, an
+# EMPTY directory (docker made it when the file was missing) is removed first, and a non-empty one, or
+# a link, refuses before anything is removed: `mv` would put the file inside it and report success. A
+# declared file whose content or mode changed is listed in .prod-files-changed, which prod-deploy reads
+# to recreate what mounts it. The whole script is ONE brace group, closed by the target that sends it:
+# `sh -s` runs a line as it arrives, and a script cut in transit (between the two `mv`s) would
+# install half of it; the shell runs a group only once it has read all of it. POSIX tools only
+# (busybox's sha256sum has no --quiet). The script goes to a private temp file and then to ssh's
+# stdin, never onto a command line, because it carries the env file. A stray compose.yaml (which
+# compose prefers when -f is absent) is moved aside under a timestamped name.
+define prod_sync_script
+S=$$(mktemp); chmod 600 "$$S"; trap 'trap "" HUP INT TERM; rm -f "$$S"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
+pf_new=; for f in $(call sqw,$(PROD_FILES)); do pf_new="$$pf_new $$f.new"; done; \
+{ echo '{'; echo 'set -e'; echo 'umask 077'; echo $(call sq,mkdir -p $(call sq,$(PROD_DIR))); echo $(call sq,cd $(call sq,$(PROD_DIR))); \
+  echo "trap 'trap \"\" HUP INT TERM; rm -f compose.yml.new .env.new$$pf_new' EXIT"; echo "trap 'trap \"\" HUP INT TERM; exit 1' HUP INT TERM"; \
+  for dst in compose.yml .env; do \
+    case "$$dst" in compose.yml) src=compose.yml ;; *) src=$(call sq,$(PROD_ENV_FILE)) ;; esac; \
+    sum=$$(sha256sum < "$$src" | cut -d' ' -f1); [ -n "$$sum" ] || { echo "REFUSING: cannot checksum $$src" >&2; exit 1; }; \
+    echo "base64 -d > $$dst.new <<'LUXARCH_EOF'"; base64 < "$$src"; echo 'LUXARCH_EOF'; \
+    echo "[ \"\$$(sha256sum < $$dst.new | cut -d' ' -f1)\" = $$sum ] || { echo 'REFUSING: $$dst did not arrive intact; nothing replaced' >&2; exit 1; }"; \
+  done; \
+  for f in $(call sqw,$(PROD_FILES)); do \
+    case "$$(git ls-files -s -- "$$f")" in 100755*) mode=755 ;; *) mode=644 ;; esac; \
+    sum=$$(sha256sum < "$$f" | cut -d' ' -f1); [ -n "$$sum" ] || { echo "REFUSING: cannot checksum $$f" >&2; exit 1; }; \
+    case "$$f" in */*) echo "(umask 022; mkdir -p '$${f%/*}')" ;; esac; \
+    echo "base64 -d > '$$f.new' <<'LUXARCH_EOF'"; base64 < "$$f"; echo 'LUXARCH_EOF'; echo "chmod $$mode '$$f.new'"; \
+    echo "[ \"\$$(sha256sum < '$$f.new' | cut -d' ' -f1)\" = $$sum ] || { echo 'REFUSING: $$f did not arrive intact; nothing replaced' >&2; exit 1; }"; \
+  done; \
+  for f in $(call sqw,$(PROD_FILES)); do \
+    echo "if [ -L '$$f' ]; then echo 'REFUSING: $$f is a link on the node, where the file goes (mv would follow it); nothing replaced' >&2; exit 1; fi"; \
+    echo "if [ -d '$$f' ] && [ -n \"\$$(ls -A '$$f')\" ]; then echo 'REFUSING: $$f is a directory on the node, and not empty, where the file goes; nothing replaced' >&2; exit 1; fi"; \
+  done; \
+  for f in $(call sqw,$(PROD_FILES)); do \
+    echo "if [ -d '$$f' ]; then rmdir '$$f'; fi"; \
+    echo "if [ ! -f '$$f' ] || [ \"\$$(sha256sum < '$$f' | cut -d' ' -f1)\" != \"\$$(sha256sum < '$$f.new' | cut -d' ' -f1)\" ] || { [ -x '$$f' ] && [ ! -x '$$f.new' ]; } || { [ ! -x '$$f' ] && [ -x '$$f.new' ]; }; then echo '$$f' >> .prod-files-changed; fi"; \
+  done; \
+  echo 'mv compose.yml.new compose.yml'; echo 'mv .env.new .env'; \
+  for f in $(call sqw,$(PROD_FILES)); do echo "mv '$$f.new' '$$f'"; done; \
+  echo 'if [ -f compose.yaml ]; then b=compose.yaml.aside.$$(date +%Y%m%d%H%M%S); mv -n compose.yaml "$$b"; [ ! -e compose.yaml ]; echo "moved a stray compose.yaml to $$b"; fi'; \
+} > "$$S"
+endef
+
+prod-sync: ## Send compose.yml, the prod env file and the PROD_FILES to the node (checksummed); restarts nothing
+	@set -e; set -f; $(require_prod); $(require_prod_mounts); \
+	$(prod_sync_script); \
+	echo '}' >> "$$S"; $(PROD_SSH) < "$$S"; \
+	echo "synced compose.yml$(if $(strip $(PROD_FILES)), with the PROD_FILES,) and "$(call sq,$(PROD_ENV_FILE))" to "$(call sq,$(PROD_NODE):$(PROD_DIR))" (checksums verified on the node)"
+
+# v4: the migration step of the node's script: compose's model of the stack on the node, the service
+# that runs the release (or PROD_MIGRATE_SERVICE), its fixed addresses dropped (the running container
+# holds them), and PROD_MIGRATE run once in a throwaway container of it, `--no-deps`: compose run would
+# recreate a service it depends on whose config changed before `up` decides what to recreate, so what
+# it needs is started first with `up -d --no-recreate --wait` (a first deploy, a rebooted node), and
+# one still not healthy is refused, named. v6: a dependency it declares one-shot (`condition:
+# service_completed_successfully`, restart `no` or `on-failure`) is started with `up -d --no-recreate`
+# and must exit 0 within PROD_WAIT: `up --wait` given it without the service that declares it judges
+# it running-or-healthy and fails as soon as it exits, 0 included. It is judged by its own containers
+# (oneoff label False), never a `compose run` of it left behind, and one that restarts on-failure is
+# waited for until it exits 0. Under the script's `set -e` a
+# failure ends the script before `up`. It is written into the script with `printf '%s\n'`: a shell's
+# `echo` reads the backslashes in it.
+define prod_migrate_line
+pm_m=$$($(PROD_COMPOSE) config < /dev/null); pm_s=$(call sq,$(strip $(PROD_MIGRATE_SERVICE))); [ -n "$$pm_s" ] || pm_s=$$(printf '%s\n' "$$pm_m" | awk -v img=$(call sq,$(PROD_IMAGE):$(VERSION)) '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { s = $$1; sub(/:$$/, "", s); next } /^    image: / { v = substr($$0, 12); gsub(/^["\047]|["\047]$$/, "", v); if (v == img) { print s; exit } }'); [ -n "$$pm_s" ] || { echo "REFUSING: no service on the node runs "$(call sq,$(PROD_IMAGE):$(VERSION))" to run the migration in: set PROD_MIGRATE_SERVICE; nothing recreated" >&2; exit 1; }; pm_dn=$$(printf '%s\n' "$$pm_m" | awk -v s="$$pm_s" 'function flush() { if (n != "" && req) print n; n = "" } /^[^ ]/ { flush(); top = $$0; next } top != "services:" { next } /^  [^ ]/ { flush(); in_s = ($$1 == s ":"); d = 0; next } in_s && /^    [^ ]/ { flush(); d = ($$0 == "    depends_on:"); next } in_s && d && /^      [^ ]/ { flush(); n = $$1; sub(/:$$/,"", n); req = 1; next } in_s && d && $$0 == "        required: false" { req = 0 } END { flush() }'); pm_do=$$(printf '%s\n' "$$pm_m" | awk -v s="$$pm_s" -v need=" $$(echo $$pm_dn) " '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { c = $$1; sub(/:$$/, "", c); d = 0; next } /^    [^ ]/ { d = (c == s && $$0 == "    depends_on:"); if ($$1 == "restart:") { r = $$2; gsub(/["\047]/, "", r); R[c] = r } next } d && /^      [^ ]/ { n = $$1; sub(/:$$/, "", n); next } d && $$0 == "        condition: service_completed_successfully" { T[n] = 1 } END { for (x in T) if (index(need, " " x " ") && (!(x in R) || R[x] == "no" || R[x] ~ /^on-failure/)) print x }' | sort); pm_dr=$$(printf '%s\n' "$$pm_m" | awk '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { c = $$1; sub(/:$$/, "", c); next } /^    restart: / { r = $$2; gsub(/["\047]/, "", r); if (r ~ /^on-failure/) print c }'); pm_dl=$$(printf '%s\n' $$pm_dn | awk -v once=" $$(echo $$pm_do) " '$$0 != "" && index(once, " " $$0 " ") == 0'); if [ -n "$$pm_dn" ]; then echo "starting what the migration in $$pm_s needs, recreating nothing: $$(echo $$pm_dn)" >&2; if [ -n "$$pm_dl" ]; then $(PROD_COMPOSE) up -d --no-recreate --wait --wait-timeout $(call sq,$(PROD_WAIT)) $$pm_dl < /dev/null || { pm_bad=$$($(PROD_COMPOSE) ps -a --format '{{.Service}} {{.State}} {{.Health}}' < /dev/null | awk -v need=" $$(echo $$pm_dl) " 'index(need, " " $$1 " ") && !($$2 == "running" && ($$3 == "" || $$3 == "healthy")) { printf "%s ", $$1 }'); echo "REFUSING: what the migration in $$pm_s needs is not healthy on the node after starting it: $${pm_bad:-$$(echo $$pm_dl)}(see above); nothing recreated" >&2; exit 1; }; fi; if [ -n "$$pm_do" ]; then $(PROD_COMPOSE) up -d --no-recreate $$pm_do < /dev/null || { echo "REFUSING: compose could not start the one-shot service(s) the migration in $$pm_s needs on the node: $$(echo $$pm_do) (see above); nothing recreated" >&2; exit 1; }; pm_t0=$$(date +%s); for pm_o in $$pm_do; do while pm_st=$$($(PROD_COMPOSE) ps -a --format '{{.State}} {{.ExitCode}} {{.Label "com.docker.compose.oneoff"}}' "$$pm_o" < /dev/null | awk '$$3 == "False" { print $$1, $$2 }' | sort -u) && [ -n "$$pm_st" ] && { printf '%s\n' "$$pm_st" | grep -qv '^exited ' || { [ "$$pm_st" != "exited 0" ] && case " $$(echo $$pm_dr) " in *" $$pm_o "*) true ;; *) false ;; esac; }; } && [ $$(($$(date +%s) - pm_t0)) -lt $(call sq,$(PROD_WAIT)) ]; do sleep 1; done; [ "$$pm_st" = "exited 0" ] || { echo "REFUSING: the one-shot service $$pm_o, which the migration in $$pm_s needs to have completed (service_completed_successfully), did not exit 0 on the node within "$(call sq,$(PROD_WAIT))"s of starting it (compose reports: $${pm_st:-no container}); nothing recreated" >&2; exit 1; }; done; fi; fi; echo "migrating: "$(call sq,$(strip $(PROD_MIGRATE)))" in $$pm_s, before the stack is recreated"; printf '%s\n' "$$pm_m" | awk -v s="$$pm_s" '/^[^ ]/ { top = $$0; in_s = 0; print; next } top == "services:" && /^  [^ ]/ { in_s = ($$1 == s ":"); print; next } in_s && /^ +(ipv4_address|ipv6_address|mac_address):/ { next } { print }' | docker compose -f - $(foreach p,$(PROD_PROFILES),--profile $(call sq,$(p))) run --rm --no-deps -T "$$pm_s" $(call sqw,$(PROD_MIGRATE)) || { echo "FAIL  the migration ("$(call sq,$(strip $(PROD_MIGRATE)))") failed on the node: nothing is recreated, and prod keeps running the build it ran. A rollback to an older release runs from its own checkout, without migrations: git checkout v<older> && make prod-deploy VERSION=<older> PROD_MIGRATE=" >&2; exit 1; }
+endef
+
+# v11: the network step of the node's script, after the pull and before anything else, a rollback's
+# too. Compose recreates a project network whose definition changed: it stops the containers of the
+# services it was asked for, then removes the network. The migration step asks for the database alone,
+# so the app still holds the network, the removal fails, and the database stays down under it. The
+# node's own compose is asked (`--dry-run create --no-recreate`, which changes nothing) which networks
+# it would remove, and one a container is on, a stopped one included, refuses. The dev lane does the
+# same, and says why the step it names is a `down` by project name (dev-lane v3).
+define prod_networks_line
+pn_p=$$(COMPOSE_PROGRESS=plain COMPOSE_ANSI=never $(PROD_COMPOSE) --dry-run create --no-recreate < /dev/null 2>&1) || { echo "REFUSING: compose could not plan this deploy on the node, so nothing shows whether it would recreate a network under the running stack; nothing is stopped, migrated or recreated. On the node, in "$(call sq,$(PROD_DIR))", run: "$(call sq,$(PROD_COMPOSE) --dry-run create --no-recreate)", to see why (not printed here: compose's messages carry values)" >&2; exit 1; }; pn_b=; for pn_n in $$(printf '%s\n' "$$pn_p" | grep -oE 'Network [^ ]+ +Remov(ing|ed)' | awk '{ print $$2 }' | sort -u); do pn_a=$$(docker ps -a --filter "network=$$pn_n" --format '{{.Names}}' < /dev/null 2>/dev/null) || pn_a="what docker could not list"; [ -z "$$pn_a" ] || pn_b="$$pn_b $$pn_n (attached: $$(echo $$pn_a))"; done; [ -z "$$pn_b" ] || { pn_j=$$($(PROD_COMPOSE) config < /dev/null 2>/dev/null | sed -n 's/^name: *//p' | head -n 1 | tr -d "\"'") || pn_j=; pn_o=$$(docker ps -a --filter "label=com.docker.compose.project=$$pn_j" --filter label=com.docker.compose.oneoff=True --format '{{.Names}}' < /dev/null 2>/dev/null) || pn_o=; pn_c=$$(docker ps -a --filter "label=com.docker.compose.project=$$pn_j" --filter label=com.docker.compose.oneoff=False --format '{{.Names}}' < /dev/null 2>/dev/null) || pn_c="what docker could not list"; echo "REFUSING: this deploy changes the definition of a network the prod stack is running on, and compose would stop the containers on it to recreate it:$$pn_b. Nothing is stopped, migrated or recreated: prod keeps running the build it ran (compose.yml and .env on the node are already the new ones). It needs one step, once, in a maintenance window, and it is the operator's to run. It keeps the named volumes, and takes down every container of the project ($$(echo $$pn_c)): start any other stack among them again afterwards. $${pn_o:+It leaves the compose run container(s) $$(echo $$pn_o) on the network: first let each finish, or remove it (docker rm -f). }On the node, from a directory that holds no compose file (your home directory), run: docker compose -p $${pn_j:-<project>} down. Then deploy again. A container listed that is not this stack's is disconnected first (docker network disconnect)" >&2; exit 1; }
+endef
+
+# v7: the data-directory step of the node's script, after the pull and before the migration and the
+# recreate. compose's model of the stack on the node names each bind mount's source (the long form
+# `config` prints, its path absolute, or a short `./src:dst`); each one under PROD_DIR that is missing
+# is created, a part at a time (`storage`, then `storage/files`), mode 755, and only what it creates is
+# chowned to PROD_DATA_OWNER. docker would create it too, root-owned, which an app that runs as another
+# user cannot write. A source outside PROD_DIR, or with a `..` part, is the node's own and is left,
+# and so is one marked `create_host_path: false`: compose must refuse to start without it.
+define prod_data_dirs_line
+pd_m=$$($(PROD_COMPOSE) config < /dev/null); pd_p=$$(pwd -P); printf '%s\n' "$$pd_m" | awk -v here="$$pd_p" -v here2="$$PWD" 'function rel(x,   n, i, p, a) { if (index(x, here "/") == 1) x = substr(x, length(here) + 2); else if (index(x, here2 "/") == 1) x = substr(x, length(here2) + 2); else if (substr(x, 1, 2) == "./") x = substr(x, 3); else return ""; n = split(x, a, "/"); p = ""; for (i = 1; i <= n; i++) { if (a[i] == "..") return ""; if (a[i] == "" || a[i] == ".") continue; p = (p == "") ? a[i] : p "/" a[i] } return p } function flush(   r, n, i, a, p) { if (pend != "" && !keep) { r = rel(pend); n = split(r, a, "/"); p = ""; for (i = 1; i <= n; i++) { p = (p == "") ? a[i] : p "/" a[i]; if (!(p in seen)) { seen[p] = 1; print p } } } pend = ""; keep = 0; cont = 0 } /^[^ ]/ { flush(); top = $$0; next } top != "services:" { next } /^  [^ ]/ { flush(); s = $$1; sub(/:$$/, "", s); vol = 0; next } /^    [^ ]/ { flush(); vol = ($$0 == "    volumes:"); next } !vol { next } /^      - type: / { flush(); t = $$3; next } /^        source: / { src = $$0; sub(/^        source: /, "", src); gsub(/^["\047]|["\047]$$/, "", src); if (t == "bind") { pend = src; cont = 1 } next } cont && /^          [^ ]/ { x = $$0; sub(/^ +/, "", x); pend = pend " " x; next } { cont = 0 } /^          create_host_path: false$$/ { keep = 1; next } /^      - / { flush(); v = $$0; sub(/^      - /, "", v); gsub(/^["\047]|["\047]$$/, "", v); if (index(v, ":")) { pend = v; sub(/:.*/, "", pend) } next } END { flush() }' | while IFS= read -r pd_d; do if [ -e "$$pd_d" ] || [ -L "$$pd_d" ]; then continue; fi; mkdir -m 755 -- "$$pd_d" || exit 1; $(if $(strip $(PROD_DATA_OWNER)),chown -- $(call sq,$(strip $(PROD_DATA_OWNER))) "$$pd_d" || { rmdir -- "$$pd_d"; echo "FAIL  could not chown $$pd_d to "$(call sq,$(strip $(PROD_DATA_OWNER)))" (PROD_USER must be root on the node to give it away); removed it again" >&2; exit 1; }; )echo "created $$pd_d: a bind-mounted data directory the node did not have"; done || { echo "FAIL  a missing bind-mounted data directory could not be created on the node (see above); nothing recreated" >&2; exit 1; }
+endef
+
+# v7: a declared file is installed by `mv`, a new inode, and a running container that bind-mounts the
+# FILE keeps the old one; compose's config hash does not read the file, so `up -d` recreates nothing.
+# The sync lists each declared file whose content changed (or that was not there) in
+# .prod-files-changed on the node; after `up -d --wait`, every service that bind-mounts one is
+# recreated (`--force-recreate --no-deps`), with every service that waits on one of them to complete
+# (`condition: service_completed_successfully`): a one-shot reruns before what needs it. They are
+# recreated without `--wait` and then the whole stack is waited for, as the deploy's own `up` is,
+# because `up --wait` naming a one-shot without the service that declares it fails as soon as it exits
+# (the v6 reasoning above). Only then is the list removed, so a `make prod-sync` alone, or a deploy
+# that failed first, still recreates them on the next deploy.
+define prod_recreate_line
+if [ -s .prod-files-changed ]; then pr_m=$$($(PROD_COMPOSE) config < /dev/null); pr_p=$$(pwd -P); pr_f=" $$(sort -u .prod-files-changed | tr '\n' ' ') "; pr_s=$$(printf '%s\n' "$$pr_m" | awk -v here="$$pr_p" -v here2="$$PWD" -v files="$$pr_f" 'function rel(x,   n, i, p, a) { if (index(x, here "/") == 1) x = substr(x, length(here) + 2); else if (index(x, here2 "/") == 1) x = substr(x, length(here2) + 2); else if (substr(x, 1, 2) == "./") x = substr(x, 3); else return ""; n = split(x, a, "/"); p = ""; for (i = 1; i <= n; i++) { if (a[i] == "..") return ""; if (a[i] == "" || a[i] == ".") continue; p = (p == "") ? a[i] : p "/" a[i] } return p } function flush(   r) { if (pend != "") { r = rel(pend); if (r != "" && index(files, " " r " ")) print s } pend = ""; keep = 0; cont = 0 } /^[^ ]/ { flush(); top = $$0; next } top != "services:" { next } /^  [^ ]/ { flush(); s = $$1; sub(/:$$/, "", s); vol = 0; next } /^    [^ ]/ { flush(); vol = ($$0 == "    volumes:"); next } !vol { next } /^      - type: / { flush(); t = $$3; next } /^        source: / { src = $$0; sub(/^        source: /, "", src); gsub(/^["\047]|["\047]$$/, "", src); if (t == "bind") { pend = src; cont = 1 } next } cont && /^          [^ ]/ { x = $$0; sub(/^ +/, "", x); pend = pend " " x; next } { cont = 0 } /^          create_host_path: false$$/ { keep = 1; next } /^      - / { flush(); v = $$0; sub(/^      - /, "", v); gsub(/^["\047]|["\047]$$/, "", v); if (index(v, ":")) { pend = v; sub(/:.*/, "", pend) } next } END { flush() }' | sort -u); pr_d=$$(printf '%s\n' "$$pr_m" | awk -v sel=" $$(echo $$pr_s) " '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { c = $$1; sub(/:$$/, "", c); d = 0; next } /^    [^ ]/ { d = ($$0 == "    depends_on:"); next } d && /^      [^ ]/ { n = $$1; sub(/:$$/, "", n); next } d && $$0 == "        condition: service_completed_successfully" && index(sel, " " n " ") { print c }'); pr_s=$$(printf '%s\n' $$pr_s $$pr_d | sort -u); if [ -n "$$pr_s" ]; then echo "recreating $$(echo $$pr_s): a file it bind-mounts changed (PROD_FILES), or it waits on one that does"; $(PROD_COMPOSE) up -d --force-recreate --no-deps $$pr_s < /dev/null; $(PROD_COMPOSE) up -d --wait-timeout $(call sq,$(PROD_WAIT)) --wait < /dev/null; fi; rm -f .prod-files-changed; fi
+endef
+
+# v8: the whole gate, on this checkout, before anything is sent; not again on the release tag's own
+# commit when the images were built from it (prod_revision_line sets pv_match).
+# v9: a red gate deploys as FLEET-RELEASE-PROCESS §0 allows, as image block v33 releases one: every
+# red leg is recorded under `## Known reds` in the committed change_logs/<VERSION>.md, before the key
+# of its escalation in this repo's LuxPM project.
+# v10: the gate's output files are removed on every exit, an interrupt included.
+define prod_check_line
+$(if $(filter-out default,$(origin MAKE_COMMAND)),$(error REFUSING: MAKE_COMMAND is set by the $(origin MAKE_COMMAND), so the gate prod-deploy runs first would not be make))pv_tag=$$(git rev-parse -q --verify "refs/tags/v"$(call sq,$(VERSION))"^{commit}" 2>/dev/null) || pv_tag=; \
+pv_ib=$$(sed -n 's/^# luxarch:image-block asset v\([0-9][0-9]*\) .*/\1/p' $(call sqw,$(MAKEFILE_LIST)) 2>/dev/null | head -n 1); case "$$pv_ib" in ''|*[!0-9]*) pv_ib=0 ;; esac; \
+if [ -n "$$pv_match" ] && [ -n "$$pv_tag" ] && [ "$$pv_tag" = "$$pv_head" ] && [ "$$pv_ib" -ge 32 ]; then echo "make check not run again: HEAD is the release tag v"$(call sq,$(VERSION))" and the image was built from it (make release ran make check on this commit)"; \
+else echo "make check on this checkout before the deploy (the whole gate: a red is not deployed)"; \
+pv_ck_f=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; { pv_ck_r=0; $(call sq,$(MAKE_COMMAND)) --no-print-directory -C $(call sq,$(CURDIR)) -f $(call sq,$(abspath $(firstword $(MAKEFILE_LIST)))) check < /dev/null 2>&1 || pv_ck_r=$$?; echo "$$pv_ck_r" > "$$pv_ck_f.rc"; } | tee "$$pv_ck_f"; pv_ck_rc=$$(cat "$$pv_ck_f.rc" 2>/dev/null || echo 1); \
+if [ "$$pv_ck_rc" != 0 ]; then \
+  pv_ck_kr=$$(git ls-tree -r --name-only HEAD | awk -v n="change_logs/"$(call sq,$(VERSION))".md" '$$0 == n || substr($$0, length($$0) - length(n)) == "/" n'); \
+  [ -n "$$pv_ck_kr" ] && [ "$$(printf '%s\n' "$$pv_ck_kr" | wc -l)" -eq 1 ] || { rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; echo "REFUSING: make check is red on this checkout (its legs above), and HEAD commits not exactly one change_logs/"$(call sq,$(VERSION))".md to record its red legs under ## Known reds, so nothing is deployed: fix the red, or record each red leg with its escalation (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  pv_ck_pj=$$(git show HEAD:.luxpm-receipt 2>/dev/null | tr -d '\r' | sed -n 's/^project: *\([A-Z][A-Z0-9]*\) *$$/\1/p' | head -n 1); \
+  [ -n "$$pv_ck_pj" ] || { rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; echo "REFUSING: make check is red on this checkout (its legs above), and no committed .luxpm-receipt names this repo's LuxPM project, so no escalation key can be read, and nothing is deployed: fix the red, or commit the receipt (luxpm_issue_sync_receipt)"; exit 1; }; \
+  git show "HEAD:$$pv_ck_kr" > "$$pv_ck_f.kr"; pv_ck_miss=$$(awk -v kr="$$pv_ck_f.kr" -v pj="$$pv_ck_pj" 'function flush(   x, k, p, q, e) { x = item; item = ""; k = 0; while (match(substr(x, k + 1), /[A-Z][A-Z0-9]*-[0-9]+/)) { p = k + RSTART; e = p + RLENGTH; q = substr(x, p, RLENGTH); sub(/-.*/, "", q); if (pj != "" && q == pj && (p == 1 || substr(x, p - 1, 1) !~ /[A-Za-z0-9_.\/-]/) && substr(x, e, 1) !~ /[-A-Za-z0-9_]/) break; k = p + RLENGTH - 1; p = 0 } if (!p) return; x = substr(x, 1, p - 1); while (match(x, /`[^`]+`/)) { ok[substr(x, RSTART + 1, RLENGTH - 2)] = 1; x = substr(x, RSTART + RLENGTH) } } BEGIN { s = 0; fc = ""; fl = 0; cm = 0; item = ""; while ((getline l < kr) > 0) { sub(/\r$$/, "", l); t = l; sub(/^ ? ? ?/, "", t); if (fl) { u = t; sub(/[ \t]+$$/, "", u); if (substr(u, 1, 1) == fc && u ~ /^(`+|~+)$$/ && length(u) >= fl) fl = 0; continue } if (t ~ /^(```+|~~~+)/) { match(t, /^(`+|~+)/); fc = substr(t, 1, 1); fl = RLENGTH; flush(); continue } if (cm) { if (index(l, "-->")) cm = 0; continue } if (index(l, "<!--")) { if (!index(substr(l, index(l, "<!--") + 4), "-->")) cm = 1; flush(); continue } if (t ~ /^#+([ \t]|$$)/ || t ~ /^(=+|-+|\*\*\*+|___+)[ \t]*$$/) { flush(); s = (l ~ /^## Known reds( \([^)]*\))?[ \t]*$$/); continue } if (!s) continue; if (l ~ /^[ \t]*$$/) { flush(); continue } if (l ~ /^([-*+]|[0-9]+[.)]) /) { flush(); item = l; continue } if (item != "" && l ~ /^[ \t]/) item = item " " l; else flush() } flush() } /^✗ make check FAILED:/ { f = $$0; sub(/^✗ make check FAILED:/, "", f); sub(/ \(every leg ran.*$$/, "", f) } END { if (f == "") { print "(no leg: the gate printed no FAILED line)"; exit } n = split(f, L, " "); for (i = 1; i <= n; i++) if (!(L[i] in ok)) printf "%s ", L[i] }' "$$pv_ck_f"); rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; \
+  [ -z "$$pv_ck_miss" ] || { echo "REFUSING: make check is red on this checkout (its legs above), and $$pv_ck_kr at HEAD does not record the red leg(s) $$pv_ck_miss under ## Known reds (each leg in backticks in a list item, before its escalation's key in this repo's LuxPM project, $$pv_ck_pj-<n>), so nothing is deployed: fix the red, or record it (FLEET-RELEASE-PROCESS §0)"; exit 1; }; \
+  echo "make check is red on this checkout, and every red leg is recorded under ## Known reds in $$pv_ck_kr with its escalation: going on, as FLEET-RELEASE-PROCESS §0 allows"; \
+else rm -f "$$pv_ck_f" "$$pv_ck_f.rc" "$$pv_ck_f.kr"; fi; trap - EXIT; trap - HUP INT TERM; fi
+endef
+
+# v8: the image deployed is the commit `make check` judged: each image of :$(VERSION) (each platform's,
+# for an index) that carries an `org.opencontainers.image.revision` label names this checkout's HEAD
+# (short or full, at least 7 hex digits). One that names another commit refuses.
+define prod_revision_line
+pv_match=; pv_bad=; pv_head=$$(git rev-parse -q --verify HEAD 2>/dev/null) || { echo "REFUSING: git cannot name this checkout's commit, so nothing ties the image to the gate that judged it"; exit 1; }; \
+pv_mt=$$(docker buildx imagetools inspect $(call sq,$(PROD_IMAGE):$(VERSION)) --format '{{.Manifest.MediaType}}' < /dev/null) || { echo "REFUSING: could not read what "$(call sq,$(PROD_IMAGE):$(VERSION))" holds, so nothing shows which commit it was built from"; exit 1; }; \
+case "$$pv_mt" in \
+  *index*|*manifest.list*) pv_revs=$$(docker buildx imagetools inspect $(call sq,$(PROD_IMAGE):$(VERSION)) --format '{{range $$p, $$i := .Image}}{{or (index $$i.Config.Labels "org.opencontainers.image.revision") "-"}} {{end}}' < /dev/null) ;; \
+  *) pv_revs=$$(docker buildx imagetools inspect $(call sq,$(PROD_IMAGE):$(VERSION)) --format '{{or (index .Image.Config.Labels "org.opencontainers.image.revision") "-"}}' < /dev/null) ;; \
+esac || { echo "REFUSING: could not read the labels of "$(call sq,$(PROD_IMAGE):$(VERSION)); exit 1; }; \
+for pv_x in $$pv_revs; do case "$$pv_x" in -) pv_bad=1; continue ;; *[!0-9a-f]*) echo "REFUSING: an image of "$(call sq,$(PROD_IMAGE):$(VERSION))" names its revision as '$$pv_x', not a commit"; exit 1 ;; esac; \
+  case "$$pv_head" in "$$pv_x"*) [ $${#pv_x} -ge 7 ] || { echo "REFUSING: an image of "$(call sq,$(PROD_IMAGE):$(VERSION))" names its revision as '$$pv_x', too short to name a commit"; exit 1; }; pv_match=1 ;; \
+    *) echo "REFUSING: "$(call sq,$(PROD_IMAGE):$(VERSION))" was built from commit $$pv_x, and make check judged this checkout at $$pv_head: deploy from a checkout of the commit the image was built from (git checkout v"$(call sq,$(VERSION))"), so the gate judged what ships"; exit 1 ;; esac; done; \
+[ -z "$$pv_bad" ] || pv_match=
+endef
+
+# v11: the proof of PROD_CONTAINERS, on the node after the recreate (pc_rev is this checkout's
+# commit). The labels are read from the image the container runs, never from the container, whose
+# compose `labels:` can say anything. A health check counts when it started after this step began: the
+# status a container carries can date from before the deploy. Every container of the stack that runs
+# the release's image is named (a declared one-shot, and a service PROD_PROFILES does not deploy,
+# excepted), or the deploy is not proved; every other long-running one must stay up beside them.
+define prod_containers_line
+pc_bad=0; pc_life=; pc_all=" $$($(PROD_COMPOSE) ps -a -q < /dev/null | tr '\n' ' ') "; pc_last() { docker inspect -f '{{with .State.Health}}{{range .Log}}{{.Start}}|{{.ExitCode}}{{println}}{{end}}{{end}}' "$$1" < /dev/null 2>/dev/null | grep -v '^[[:space:]]*$$' | tail -n 1 | tr ' ' '_'; }; for pc_c in $(call sqw,$(PROD_CONTAINERS)); do pc_i=$$(docker inspect -f '{{.Id}}' "$$pc_c" < /dev/null 2>/dev/null) || { echo "FAIL  $$pc_c is not on the node: the deploy did not start it"; pc_bad=1; continue; }; case "$$pc_all" in *" $$pc_i "*) ;; *) echo "FAIL  $$pc_c is not a container of this stack"; pc_bad=1; continue ;; esac; pc_m=$$(docker inspect -f '{{.Image}}' "$$pc_c" < /dev/null); pc_l=$$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}|{{index .Config.Labels "org.opencontainers.image.revision"}}' "$$pc_m" < /dev/null) || pc_l='|'; pc_v=$${pc_l%%|*}; pc_r=$${pc_l#*|}; if [ "$$pc_v" != $(call sq,$(VERSION)) ]; then echo "FAIL  $$pc_c runs an image whose org.opencontainers.image.version label is '$$pc_v', not "$(call sq,$(VERSION)); pc_bad=1; continue; fi; case "$$pc_rev" in "$$pc_r"*) [ $${#pc_r} -ge 7 ] ;; *) false ;; esac || { echo "FAIL  $$pc_c runs an image built from revision '$$pc_r', not $$pc_rev"; pc_bad=1; continue; }; pc_s=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}' "$$pc_c" < /dev/null); pc_h=$$(docker inspect -f '{{if .Config.Healthcheck}}{{json .Config.Healthcheck.Interval}} {{json .Config.Healthcheck.Timeout}}{{end}}' "$$pc_c" < /dev/null); case "$$(docker inspect -f '{{with .State.Health}}{{.Status}}{{end}}' "$$pc_c" < /dev/null)" in ''|none) echo "FAIL  $$pc_c declares no HEALTHCHECK, so nothing shows its process works: declare one in its Dockerfile"; pc_bad=1; continue ;; esac; set -- $$pc_h 0 0; case "$$1$$2" in *[!0-9]*) set -- 0 0 ;; esac; pc_w=$$((($$1 > 0 ? $$1 : 30000000000) / 1000000000 + ($$2 > 0 ? $$2 : 30000000000) / 1000000000 + 5)); [ "$$pc_w" -ge $(call sq,$(PROD_WAIT)) ] || pc_w=$(call sq,$(PROD_WAIT)); pc_0=$$(pc_last "$$pc_c") || pc_0=; pc_t=$$(date +%s); pc_ok=; while :; do pc_n=$$(pc_last "$$pc_c") || pc_n=; if [ -n "$$pc_n" ] && [ "$${pc_n%|*}" != "$${pc_0%|*}" ]; then [ "$${pc_n##*|}" != 0 ] || { pc_ok=1; break; }; pc_0=$$pc_n; fi; [ $$(($$(date +%s) - pc_t)) -lt "$$pc_w" ] || break; sleep 1; done; [ -n "$$pc_ok" ] || { echo "FAIL  $$pc_c passed no health check of its own started after the deploy within $${pc_w}s; it last said: $$(docker inspect -f '{{with .State.Health}}{{range .Log}}{{.Output}}{{end}}{{end}}' "$$pc_c" < /dev/null 2>/dev/null | grep -v '^[[:space:]]*$$' | tail -n 1)"; pc_bad=1; continue; }; pc_life="$$pc_life $$pc_c=$$pc_s"; done; $(prod_health_model); pc_rest=; for pc_i in $$pc_all; do pc_x=$$(docker inspect -f '{{.Name}}|{{.Config.Image}}|{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.oneoff"}}' "$$pc_i" < /dev/null 2>/dev/null) || continue; pc_c=$${pc_x%%|*}; pc_c=$${pc_c#/}; pc_x=$${pc_x#*|}; pc_m=$${pc_x%%|*}; pc_x=$${pc_x#*|}; [ "$${pc_x##*|}" != True ] || continue; case " $$(echo $$svcs) " in *" $${pc_x%%|*} "*) ;; *) continue ;; esac; case " $$(echo $$once) " in *" $${pc_x%%|*} "*) continue ;; esac; case " "$(call sq,$(strip $(PROD_CONTAINERS)))" " in *" $$pc_c "*) continue ;; esac; if [ "$$pc_m" = $(call sq,$(PROD_IMAGE):$(VERSION)) ]; then echo "FAIL  $$pc_c runs the release's image and PROD_CONTAINERS does not name it, so nothing proves it: name every container that runs the image"; pc_bad=1; continue; fi; pc_rest="$$pc_rest $$pc_c=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}' "$$pc_i" < /dev/null 2>/dev/null || echo gone)"; done; [ -z "$$pc_life$$pc_rest" ] || sleep $(call sq,$(PROD_SETTLE)); for pc_e in $$pc_rest; do pc_c=$${pc_e%%=*}; pc_s=$${pc_e#*=}; pc_n=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}' "$$pc_c" < /dev/null 2>/dev/null) || pc_n=gone; [ "$$pc_n" = "$$pc_s" ] && [ "$${pc_s##*|}" = running ] || { echo "FAIL  $$pc_c, another container of the stack, did not stay up ($$pc_s, then $$pc_n)"; pc_bad=1; }; done; for pc_e in $$pc_life; do pc_c=$${pc_e%%=*}; pc_s=$${pc_e#*=}; pc_n=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}' "$$pc_c" < /dev/null 2>/dev/null) || pc_n=gone; if [ "$$pc_n" = "$$pc_s" ] && [ "$${pc_s##*|}" = running ]; then echo "PASS  $$pc_c runs "$(call sq,$(VERSION))" ($$pc_rev) and passes its own HEALTHCHECK"; else echo "FAIL  $$pc_c did not stay up after its health check passed ($$pc_s, then $$pc_n): it is crash-looping, or was restarted"; pc_bad=1; fi; done; exit "$$pc_bad"
+endef
+
+# v11: the rollback a failed deploy names, as a command that runs as it is printed. prod_revision_line
+# refuses an image built from another commit than this checkout's, so an older release deploys only
+# from its own tag. The version is the one the node's containers run before this deploy changes
+# anything (the env file here can name a deploy that failed), when it is one release tagged here
+# other than this one; else the operator fills it in. The checkout brings that release's own
+# makefile back, so where its prod-deploy could not make the deploy the message says that instead.
+define prod_was_line
+pv_was=$$(printf '%s\n' $(call sq,cd $(call sq,$(PROD_DIR)) 2>/dev/null && $(PROD_COMPOSE) ps --format '{{.Image}}' < /dev/null 2>/dev/null || true) | $(PROD_SSH) 2>/dev/null | awk -v b=$(call sq,$(PROD_IMAGE):) 'index($$0, b) == 1 { print substr($$0, length(b) + 1) }' | sort -u) || pv_was=; \
+case "$$pv_was" in ''|*[!0-9.]*|$(call sq,$(VERSION))) pv_was= ;; esac; \
+[ -z "$$pv_was" ] || git rev-parse -q --verify "refs/tags/v$$pv_was^{commit}" >/dev/null 2>&1 || pv_was=; \
+pv_g() { for pv_at in '' ':/'; do git -c grep.lineNumber=false -c grep.column=false grep --no-color -hE "$$2" "$$1" -- "$$pv_at*akefile*" "$$pv_at*.mk" 2>/dev/null && return; done; }; \
+pv_ab=; pv_set=; if [ -n "$$pv_was" ]; then \
+  pv_ab=$$(pv_g "v$$pv_was" '^# luxarch:prod-deploy asset v[0-9]+ ' | sed -n 's/^# luxarch:prod-deploy asset v\([0-9]*\) .*/\1/p' | head -n 1) || pv_ab=; \
+  if [ -n $(call sq,$(strip $(PROD_URL))) ]; then pv_v='^[[:space:]]*PROD_URL[[:space:]]*[:?]*=[[:space:]]*[^[:space:]]'; [ -n "$$(pv_g HEAD "$$pv_v")" ] && [ -z "$$(pv_g "v$$pv_was" "$$pv_v")" ] || pv_set=1; \
+  else [ -z "$$(pv_g "v$$pv_was" '^[[:space:]]*PROD_CONTAINERS[[:space:]]*[:?]*=[[:space:]]*[^[:space:]]')" ] || ! { pn_ref="v$$pv_was"; $(prod_no_http); } || pv_set=1; fi; fi; \
+if [ -z "$$pv_was" ]; then pv_back="roll back with: git checkout v<the version prod runs> && make prod-deploy VERSION=<the version prod runs> PROD_MIGRATE="; \
+elif [ -z "$$pv_ab" ] || { [ -z $(call sq,$(strip $(PROD_URL))) ] && [ "$$pv_ab" -lt 11 ]; }; then pv_back="roll back to $$pv_was, which prod ran before this deploy, the way that release was deployed: its own makefile carries $$([ -n "$$pv_ab" ] && echo "prod-deploy v$$pv_ab, which refuses a stack that serves no HTTP" || echo "no prod-deploy block")"; \
+elif [ -z "$$pv_set" ]; then pv_back="roll back to $$pv_was, which prod ran before this deploy, the way that release was deployed: its own checkout does not set what proves a deploy (PROD_URL, or for a stack that serves no HTTP its declaration and PROD_CONTAINERS)"; \
+else pv_back="(prod ran $$pv_was before this deploy) roll back with: git checkout v$$pv_was && make prod-deploy VERSION=$$pv_was PROD_MIGRATE="; fi
+endef
+
+# Every check runs FIRST, so a refused deploy changes nothing, here or on the node. Only the registry's
+# answer that the manifest exists lets it through: an unreachable registry refuses too.
+# pin_env_tag's temp copy holds the env file's secrets; it is removed here, because the next step's
+# trap replaces the one pin_env_tag set for it.
+# v2: the pin is refused unless compose, given exactly what the node will hold and nothing else, runs
+# $(PROD_IMAGE) at :$(VERSION) in every service that runs it. v1 pinned through image-block v16, which
+# checked only the text of the `TAG=` line, so a `TAG=` below the line using `${TAG}`, or an
+# `export TAG=`, sent prod a file that resolves the old image or none. The check runs compose on a
+# copy of compose.yml in an empty directory beside the rewritten env file as `.env`, with an empty
+# shell environment, because that is the node: prod-sync sends compose.yml and the env file (as
+# `.env`), nothing more, so a service's `env_file: .env` resolves and any other file does not.
+# A compose.yml that `include:`s or `extends:` another file therefore refuses here (the node would
+# resolve a stale copy of it, or fail); merge it into compose.yml. Sending `docker compose config`'s
+# merged output instead was rejected: it rewrites every relative path to an absolute path on THIS
+# machine, and interpolated it carries the secrets and freezes TAG into compose.yml.
+# Needs image-block >= v17.
+prod-deploy: ## Deploy the RELEASED :$(VERSION) to prod: make check here, pin TAG, send compose + env + PROD_FILES, pull, create data dirs, recreate, wait, verify live
+	@set -e; set -f; $(require_prod); $(require_prod_mounts); \
+	$(require_prod_proof); \
+	out=$$(docker manifest inspect $(call sq,$(PROD_IMAGE):$(VERSION)) 2>&1) || { \
+	  echo "REFUSING: "$(call sq,$(PROD_IMAGE):$(VERSION))" is not published, or the registry cannot say (run make release first):"; \
+	  printf '%s\n' "$$out" | sed 's/^/    /'; exit 1; }; \
+	$(prod_revision_line); \
+	$(prod_check_line); \
+	pindir=$$(mktemp -d); cp compose.yml "$$pindir/compose.yml"; \
+	$(call pin_env_tag,$(PROD_ENV_FILE),$(VERSION),$(foreach p,$(PROD_PROFILES),--profile $(p)),$(PROD_IMAGE),node); \
+	rm -f "$$tmp"; rm -rf "$$pindir"; pindir=; \
+	$(prod_was_line); \
+	$(prod_sync_script); \
+	{ echo $(call sq,$(PROD_COMPOSE) pull < /dev/null); printf '%s\n' $(call sq,$(prod_networks_line)); printf '%s\n' $(call sq,$(prod_data_dirs_line)); $(if $(strip $(PROD_MIGRATE)),printf '%s\n' $(call sq,$(prod_migrate_line)); )echo $(call sq,$(PROD_COMPOSE) up -d --wait --wait-timeout $(call sq,$(PROD_WAIT)) < /dev/null); printf '%s\n' $(call sq,$(prod_recreate_line)); echo $(call sq,$(PROD_COMPOSE) ps < /dev/null); echo '}'; } >> "$$S"; \
+	echo "deploying "$(call sq,$(PROD_IMAGE):$(VERSION))" to "$(call sq,$(PROD_NODE):$(PROD_DIR)); \
+	$(PROD_SSH) < "$$S" || { \
+	  echo "FAIL  the deploy did not finish on the node. "$(call sq,$(PROD_ENV_FILE))" here is now pinned to TAG="$(call sq,$(VERSION))", and prod may not be: re-run make prod-deploy, or $$pv_back"; exit 1; }; \
+	$(if $(strip $(PROD_CONTAINERS)),{ printf '%s\n' 'set -e' $(call sq,cd $(call sq,$(PROD_DIR))); echo "pc_rev=$$pv_head"; printf '%s\n' $(call sq,$(prod_containers_line)); } | $(PROD_SSH) || { echo "FAIL  DEPLOY NOT PROVED: a container of PROD_CONTAINERS is not this release and healthy (above)"; exit 1; }; )\
+	[ -n $(call sq,$(strip $(PROD_URL))) ] || exit 0; \
+	B=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$S" "$$B"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
+	code=$$(curl -sS --max-time 15 -o "$$B" -w '%{http_code}' $(call sq,$(PROD_URL)$(PROD_VERSION_PATH)) 2>/dev/null) || code=000; \
+	if [ "$$code" = 200 ] && grep -qE $(call sq,"$(PROD_VERSION_KEY)"[[:space:]]*:[[:space:]]*"$(subst .,\.,$(VERSION))") "$$B"; then \
+	  echo "PASS  "$(call sq,$(PROD_URL)$(PROD_VERSION_PATH))" serves "$(call sq,$(PROD_VERSION_KEY) $(VERSION)); \
+	else \
+	  echo "FAIL  DEPLOY NOT LIVE: "$(call sq,$(PROD_URL)$(PROD_VERSION_PATH))" answered $$code, and its "$(call sq,"$(PROD_VERSION_KEY)")" is not "$(call sq,"$(VERSION)")":"; \
+	  head -c 400 "$$B" | sed 's/^/    /'; echo; exit 1; \
+	fi
+
+prod-ps: ## The prod stack's containers, on the node
+	@set -e; set -f; $(require_prod); \
+	printf '%s\n' 'set -e' $(call sq,cd $(call sq,$(PROD_DIR))) $(call sq,$(PROD_COMPOSE) ps < /dev/null) | $(PROD_SSH)
+
+prod-logs: ## Follow the prod stack's logs, on the node (Ctrl-C stops)
+	@set -e; set -f; $(require_prod); \
+	printf '%s\n' 'set -e' $(call sq,cd $(call sq,$(PROD_DIR))) $(call sq,$(PROD_COMPOSE) logs -f --tail 100 < /dev/null) | $(PROD_SSH)
+
+# v5: prod-health judges what it prints. v4 printed each container's state and judged none of it: an
+# unhealthy, exited or restarting container passed, a compose failure on the node (no compose.yml)
+# was swallowed by the command substitution, so the loop ran over nothing, and only the version curl
+# could fail, which a liveness endpoint answers 200 while the app's own HEALTHCHECK fails. Every
+# container of the stack, stopped ones included (`ps -a`), must be running, and healthy where it
+# declares a HEALTHCHECK; a declared one-shot (restart "no", the target of a service_completed_successfully
+# dependency, read from the node's compose model as dev_up reads it) may instead have exited 0. A `compose
+# run` container and an orphan (a service compose.yml no longer defines) are not the stack's, and are not
+# judged. Every long-running service compose.yml defines (with PROD_PROFILES) must have as many
+# containers as its `scale` / `deploy.replicas` (default 1; 0 is none); a one-shot's exited container may
+# be pruned. A running container that has restarted since it was created crashed, and FAILs: a
+# container the deploy did not recreate keeps its restart count, so recreate it, or it is reported. Every
+# running container must then stay up PROD_SETTLE seconds with the same restart count and start time: a
+# crash loop reads `running` between its restarts. A node that lists none, or whose
+# compose fails, FAILs. A one-shot may also restart on-failure. The live site is
+# still asked after a FAIL on the node, so both are reported. The node's step is one line of the
+# script on stdin (the define below), like the deploy's.
+define prod_health_model
+m=$$($(PROD_COMPOSE) config < /dev/null) && svcs=$$($(PROD_COMPOSE) config --services < /dev/null) || { echo "FAIL  docker compose could not read the stack's model on the node (its error is above)"; exit 1; }; once=$$(printf '%s\n' "$$m" | awk '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { s = $$1; sub(/:$$/, "", s); S[s] = 1; dep = 0; next } /^    [^ ]/ { dep = ($$0 == "    depends_on:"); if ($$1 == "restart:") { r = $$2; gsub(/["\047]/, "", r); R[s] = r } next } dep && /^      [^ ]/ { d = $$1; sub(/:$$/, "", d); next } dep && $$0 == "        condition: service_completed_successfully" { T[d] = 1 } END { for (x in T) if ((x in S) && (!(x in R) || R[x] == "no" || R[x] ~ /^on-failure/)) print x }'); reps=$$(printf '%s\n' "$$m" | awk '/^[^ ]/ { top = $$0; next } top != "services:" { next } /^  [^ ]/ { s = $$1; sub(/:$$/, "", s); R[s] = 1; dp = 0; next } /^    [^ ]/ { dp = ($$0 == "    deploy:"); if ($$1 == "scale:") { v = $$2; gsub(/["\047]/, "", v); R[s] = v + 0 } next } dp && /^      replicas:/ { v = $$2; gsub(/["\047]/, "", v); R[s] = v + 0 } END { for (x in R) print x, R[x] }')
+endef
+define prod_health_line
+ids=$$($(PROD_COMPOSE) ps -a -q < /dev/null) || { echo "FAIL  docker compose could not list the stack's containers on the node (its error is above)"; exit 1; }; bad=0; n=0; seen=; life=; for c in $$ids; do l=$$(docker inspect -f "{{.Name}} {{.State.Status}} {{with .State.Health}}{{.Status}}{{else}}no-healthcheck{{end}} {{.Config.Image}} {{.State.ExitCode}} {{index .Config.Labels \"com.docker.compose.service\"}} {{index .Config.Labels \"com.docker.compose.oneoff\"}}" "$$c" < /dev/null) || { echo "FAIL  docker could not inspect the container $$c"; bad=1; continue; }; set -- $$l; [ "$${7:-}" != True ] || continue; case " $$(echo $$svcs) " in *" $${6:-} "*) ;; *) echo "NOTE  $${1#/} is of service $${6:-?}, which compose.yml does not define (an orphan): not judged"; continue;; esac; n=$$((n + 1)); seen="$$seen $$6"; echo "$$1 $$2 $$3 $$4"; case " $$(echo $$once) " in *" $$6 "*) [ "$$2 $$5" != "exited 0" ] || continue;; esac; case "$$2 $$3" in "running healthy"|"running no-healthcheck") rs=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}' "$$c" < /dev/null) || rs=; if [ "$${rs%%|*}" != 0 ]; then echo "FAIL  $${1#/} restarted $${rs%%|*} times since it was created: it crashed (a container the deploy did not recreate keeps its count: recreate it)"; bad=1; else life="$$life $$c|$${1#/}|$$rs"; fi;; *) echo "FAIL  $${1#/} is $$2 $$3$$([ "$$2" != exited ] || echo " (exit code $$5)"): every prod container must be running, and healthy by its own HEALTHCHECK where it declares one (a declared one-shot: exited 0)"; bad=1;; esac; done; [ "$$n" -gt 0 ] || { echo "FAIL  the node runs no container of this stack"; exit 1; }
+endef
+define prod_health_count
+for s in $$svcs; do case " $$(echo $$once) " in *" $$s "*) continue;; esac; want=$$(printf '%s\n' "$$reps" | awk -v s="$$s" '$$1 == s { print $$2 }'); want=$${want:-1}; got=$$(printf '%s\n' $$seen | grep -cx "$$s" || true); [ "$$got" != "$$want" ] || continue; bad=1; if [ "$$got" = 0 ]; then echo "FAIL  compose.yml defines the service $$s, and the node has no container of it: it was removed, or never started"; else echo "FAIL  compose.yml runs $$want container(s) of the service $$s, and the node has $$got"; fi; done
+endef
+define prod_health_settle
+ps_s=$(call sq,$(PROD_SETTLE)); [ -z "$$life" ] || sleep "$$ps_s"; for e in $$life; do c=$${e%%|*}; r=$${e#*|}; nm=$${r%%|*}; was=$${r#*|}; now=$$(docker inspect -f '{{.RestartCount}}|{{.State.StartedAt}}|{{.State.Status}}' "$$c" < /dev/null) || now=; [ "$$now" = "$$was|running" ] || { echo "FAIL  $$nm did not stay up for $${ps_s}s (restart count and start $$was, then $${now:-gone}): it is crash-looping, or was restarted"; bad=1; }; done; exit "$$bad"
+endef
+prod-health: ## Each prod container's state and health (FAIL unless every one is running, and healthy where it has a check), then what the live site says it runs
+	@set -e; set -f; $(require_prod); \
+	rc=0; printf '%s\n' 'set -e' $(call sq,cd $(call sq,$(PROD_DIR))) \
+	  $(call sq,$(prod_health_model)) $(call sq,$(prod_health_line)) $(call sq,$(prod_health_count)) $(call sq,$(prod_health_settle)) | $(PROD_SSH) || rc=1; \
+	if [ -n $(call sq,$(PROD_URL)) ]; then B=$$(mktemp); trap 'trap "" HUP INT TERM; rm -f "$$B"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
+	  code=$$(curl -sS --max-time 15 -o "$$B" -w '%{http_code}' $(call sq,$(PROD_URL)$(PROD_VERSION_PATH)) 2>/dev/null) || code=000; \
+	  head -c 400 "$$B"; echo; [ "$$code" = 200 ] || { echo "FAIL  "$(call sq,$(PROD_URL)$(PROD_VERSION_PATH))" answered $$code"; rc=1; }; fi; \
+	exit "$$rc"
 
 ##@ Demo / quickstart (self-contained: collector + InfluxDB + Grafana)
 
@@ -2734,7 +3204,7 @@ poetry-install: ## Verify deps resolve + install cleanly from poetry.lock (docke
 
 ##@ Quality (lint · types · tests · secrets)
 
-# luxarch:guard-version-check asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-version-check`.
+# luxarch:guard-version-check asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-version-check`.
 # FATAL currency check, the first step of `make check`: fails when any guard pin is behind the
 # guard's published latest, so no agent works off a stale guard. `make guard-upgrade` clears it.
 # Every guard it runs goes through the guard-run block's `$(GUARD_RUN)` (`luxarch --emit guard-run`,
@@ -2742,29 +3212,48 @@ poetry-install: ## Verify deps resolve + install cleanly from poetry.lock (docke
 # Latest is the registry's `:latest`, pulled first (a cached `:latest` may be behind, so a failed
 # pull fails the check), or with REGISTRY empty (guards loaded from the release tarball) the highest
 # released `<guard>:X.Y.Z` on this machine. A guard whose latest cannot be read fails the check, as
-# does a missing pin. A guard's own repo builds that guard from its source and holds no pin for it:
-# where a VERSION file sits beside a pyproject.toml whose [project] name is a guard's and that guard
-# has no pin, it is skipped with one line saying so.
+# does a missing pin. The pin and latest are compared as versions (0.10.0 is above 0.9.0), never
+# only for a difference: a pin newer than the latest this machine can see, or one that is not a
+# released X.Y.Z (a pre-release, a moving tag), fails the check as currency NOT established, never
+# as a pin to move back. A guard's own repo builds that guard from its source and holds no pin for
+# it: where a VERSION file sits beside a pyproject.toml whose [project] name is a guard's and that
+# guard has no pin, it is skipped with one line saying so.
+# In the land queue's own worktree the queue keeps a record of the run (`luxarch-land-guards`, in that
+# worktree's git directory): the first check of a run writes each latest it reads there, and every later
+# one, the gate's included, compares with that, so a guard published while the run goes on fails the
+# next run, never this one after an hour of work. A pin above the recorded latest (the base took a
+# newer bump while the run went on) is compared with the published one, read again. The record opens
+# with the queue's process id, and counts only in that worktree and while that process runs.
 guard-version-check:  ## FATAL: fail if any guard pin is behind the published latest
-	@rc=0; self=; \
+	@rc=0; self=; run=$$(git rev-parse --absolute-git-dir 2>/dev/null)/luxarch-land-guards; case "$$run" in */worktrees/land-queue/*|*/worktrees/land-queue[0-9]/*) ;; *) run=;; esac; \
+	if [ -n "$$run" ]; then qpid=$$(sed -n '1s/^queue \([0-9][0-9]*\)$$/\1/p' "$$run" 2>/dev/null); if [ -z "$$qpid" ] || ! kill -0 "$$qpid" 2>/dev/null; then run=; fi; fi; \
 	if [ -f VERSION ] && [ -f pyproject.toml ]; then self=$$(sed -n -E '/^\[project\][[:space:]]*$$/,/^\[/s/^name[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' pyproject.toml); fi; \
 	for g in luxarch luxlint luxaudit; do \
 	  pin=$$(case $$g in luxarch) echo $(LUXARCH_VERSION);; luxlint) echo $(LUXLINT_VERSION);; luxaudit) echo $(LUXAUDIT_VERSION);; esac); \
 	  if [ -z "$$pin" ] && [ -n "$$self" ] && [ "$$g" = "$$self" ]; then echo "$$g: this repo builds $$g from its own source (VERSION, pyproject.toml [project] name), so it holds no pin for it — skipped"; continue; fi; \
 	  if [ -z "$$pin" ]; then printf '✗ %s: no pin in this makefile, so currency is NOT established\n' "$$g"; rc=1; continue; fi; \
-	  if [ -n "$(REGISTRY)" ]; then \
-	    if docker pull -q $(REGISTRY)/luxardolabs/$$g:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $(REGISTRY)/luxardolabs/$$g:latest --version 2>/dev/null | awk '{print $$2}'); \
+	  ref="$(REGISTRY)/luxardolabs/$$g"; latest=; [ -z "$$run" ] || latest=$$(awk -v r="$$ref" '$$1 == r { v = $$2 } END { print v }' "$$run"); \
+	  if [ -n "$$latest" ] && [ "$$latest" != "$$pin" ] && [ "$$(printf '%s\n%s\n' "$$pin" "$$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" = "$$pin" ]; then latest=; fi; kept=$$latest; \
+	  if [ -n "$$latest" ]; then printf '%s: compared with %s, its latest when this land queue run started\n' "$$g" "$$latest"; \
+	  elif [ -n "$(REGISTRY)" ]; then \
+	    if docker pull -q $(REGISTRY)/luxardolabs/$$g:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $(REGISTRY)/luxardolabs/$$g:latest --version 2>/dev/null | awk '{print $$2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$$'); \
 	    else printf '✗ %s: could not pull its latest, and a copy cached here may be behind, so currency is NOT established\n' "$$g"; rc=1; continue; fi; \
 	  else \
 	    latest=$$(docker images --format '{{.Tag}}' $$g 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1); \
 	  fi; \
+	  if [ -n "$$run" ] && [ -n "$$latest" ] && [ -z "$$kept" ]; then printf '%s %s\n' "$$ref" "$$latest" >> "$$run"; fi; \
 	  if [ -z "$$latest" ]; then \
 	    printf '✗ %s: could not read its latest, so currency is NOT established\n' "$$g"; rc=1; \
-	  elif [ "$$latest" != "$$pin" ]; then \
+	  elif [ "$$latest" = "$$pin" ]; then :; \
+	  elif ! printf '%s\n' "$$pin" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$'; then \
+	    printf '✗ %s pinned %s, which is not a released X.Y.Z, so it cannot be compared with latest %s: currency is NOT established\n' "$$g" "$$pin" "$$latest"; rc=1; \
+	  elif [ "$$(printf '%s\n%s\n' "$$pin" "$$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$$latest" ]; then \
+	    printf '✗ %s pinned %s, newer than the latest this machine can see (%s), so currency is NOT established. Keep the pin: load the newer release here (the guards bundle, or the registry), then re-run\n' "$$g" "$$pin" "$$latest"; rc=1; \
+	  else \
 	    printf '✗ %s pinned %s, latest %s — behind. Preview: --new-rules --since %s; then make guard-upgrade\n' "$$g" "$$pin" "$$latest" "$$pin"; rc=1; \
 	  fi; done; exit $$rc
 
-# luxarch:guard-upgrade asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-upgrade`.
+# luxarch:guard-upgrade asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit guard-upgrade`.
 # Bumps each guard pin to its latest release and prints the rules the new luxarch adds (`--new-rules`).
 # Every guard it runs goes through the guard-run block's `$(GUARD_RUN)` (`luxarch --emit guard-run`,
 # pasted above it), so each run is capped and labelled, and the preview mounts `$(CURDIR)`, this
@@ -2775,20 +3264,23 @@ guard-version-check:  ## FATAL: fail if any guard pin is behind the published la
 # step: a failed write leaves the Makefile as it was), then read back: the same on macOS and Linux.
 # A guard whose latest cannot be read, or whose `:latest` could not be pulled (a copy cached here may
 # be behind), is named and fails the run: "all pins already at latest" is printed only when every
-# guard was read. A guard's own repo builds that guard from its source and holds no pin for it:
-# where a VERSION file sits beside a pyproject.toml whose [project] name is a guard's and that
-# guard has no pin, it is skipped with one line saying so; a pin it does hold is bumped as anywhere.
-# Anywhere else a missing pin fails the run.
+# guard was read. A pin only ever moves up. The pin and latest are compared as versions (0.10.0 is
+# above 0.9.0); a pin newer than the latest this machine can see, or one that is not a released
+# X.Y.Z (a pre-release, a moving tag), is left as it is, named, and fails the run. A guard's own
+# repo builds that guard from its source and holds no pin for it: where a VERSION file sits beside a
+# pyproject.toml whose [project] name is a guard's and that guard has no pin, it is skipped with one
+# line saying so; a pin it does hold is bumped as anywhere. Anywhere else a missing pin fails the
+# run.
 guard-upgrade:  ## Bump every guard pin to the published latest (prints what newly bites)
 	@unread=; checked=; bumped=; self=; \
 	if [ -f VERSION ] && [ -f pyproject.toml ]; then self=$$(sed -n -E '/^\[project\][[:space:]]*$$/,/^\[/s/^name[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' pyproject.toml); fi; \
 	for g in luxarch luxlint luxaudit; do \
 	  var=$$(echo $$g | tr a-z A-Z)_VERSION; \
-	  old=$$(sed -n -E "s/^$$var[[:space:]]*:=[[:space:]]*//p" Makefile); \
+	  old=$$(sed -n -E "s/^$$var[[:space:]]*:=[[:space:]]*([^[:space:]#]*).*/\\1/p" Makefile); \
 	  if [ -z "$$old" ] && [ -n "$$self" ] && [ "$$g" = "$$self" ]; then echo "$$g: this repo builds $$g from its own source (VERSION, pyproject.toml [project] name), so it holds no pin for it — skipped"; continue; fi; \
 	  if [ -n "$(REGISTRY)" ]; then \
 	    img=$(REGISTRY)/luxardolabs/$$g; src="$$img:latest"; \
-	    if docker pull -q $$img:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $$img:latest --version 2>/dev/null | awk '{print $$2}'); \
+	    if docker pull -q $$img:latest >/dev/null 2>&1; then latest=$$($(GUARD_RUN) $$img:latest --version 2>/dev/null | awk '{print $$2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$$'); \
 	    else latest=; src="$$img:latest (the pull failed, and a copy cached here may be behind)"; fi; \
 	  else \
 	    img=$$g; src="a released $$g:X.Y.Z image on this machine (REGISTRY is empty)"; \
@@ -2797,16 +3289,19 @@ guard-upgrade:  ## Bump every guard pin to the published latest (prints what new
 	  if [ -z "$$old" ]; then echo "!! no $$var pin found in Makefile — NOT bumped"; unread="$$unread $$g"; continue; fi; \
 	  if [ -z "$$latest" ]; then echo "!! could not read $$src — $$var left at $$old"; unread="$$unread $$g"; continue; fi; \
 	  checked=1; \
+	  if [ "$$old" = "$$latest" ]; then continue; fi; \
+	  if ! printf '%s\n' "$$old" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$'; then echo "!! $$var is $$old, not a released X.Y.Z, so it cannot be compared with latest $$latest — left as it is"; unread="$$unread $$g"; continue; fi; \
+	  if [ "$$(printf '%s\n%s\n' "$$old" "$$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$$latest" ]; then echo "!! $$var is $$old, newer than $$latest, the latest from $$src — left at $$old"; unread="$$unread $$g"; continue; fi; \
 	  tmp=$$(mktemp ./.guard-upgrade.XXXXXX) && cp -p Makefile "$$tmp" && sed -E "s|^($$var[[:space:]]*:=[[:space:]]*).*|\\1$$latest|" Makefile > "$$tmp" && mv -f "$$tmp" Makefile; rc=$$?; \
 	  if [ "$$rc" != 0 ]; then rm -f "$$tmp"; echo "!! could not rewrite Makefile (it is unchanged) — $$var NOT bumped"; exit 1; fi; \
-	  new=$$(sed -n -E "s/^$$var[[:space:]]*:=[[:space:]]*//p" Makefile); \
+	  new=$$(sed -n -E "s/^$$var[[:space:]]*:=[[:space:]]*([^[:space:]#]*).*/\\1/p" Makefile); \
 	  if [ "$$new" != "$$latest" ]; then echo "!! $$var did NOT change (still $$new)"; exit 1; fi; \
-	  if [ "$$old" != "$$latest" ]; then echo "$$var $$old -> $$latest"; bumped=1; fi; \
-	  [ "$$g" = luxarch ] && [ "$$old" != "$$latest" ] && $(GUARD_RUN) $$img:$$latest --new-rules --since $$old || true; \
+	  echo "$$var $$old -> $$latest"; bumped=1; \
+	  [ "$$g" = luxarch ] && $(GUARD_RUN) $$img:$$latest --new-rules --since $$old || true; \
 	done; \
 	if [ -n "$$bumped" ]; then echo "pins bumped — re-run make check"; fi; \
 	if [ -z "$$checked" ]; then echo "!! could not read any guard's latest (the registry, or with REGISTRY empty this machine's released images) — NO pin was checked; currency NOT established"; exit 1; fi; \
-	if [ -n "$$unread" ]; then echo "!! NOT checked:$$unread (no pin, or its latest could not be read) — currency NOT established"; exit 1; fi; \
+	if [ -n "$$unread" ]; then echo "!! NOT checked:$$unread (no pin, its latest could not be read, or the pin is not one latest can replace) — currency NOT established"; exit 1; fi; \
 	if [ -z "$$bumped" ]; then echo "all pins already at latest"; fi
 
 lint: ## luxlint — ruff/format/docs/secret checks (canonical config, mount-only)
@@ -2847,13 +3342,11 @@ format: ## Auto-fix + format Python and Markdown via the canonical luxlint fixer
 # backing service the deployed stack runs (repo.test_stack_parity). conftest.py only fills
 # Config defaults, so these reach the code under test.
 TEST_SERVICES := kasa_test_influxdb
-# One worker: the tests share the one InfluxDB bucket, and the whole suite takes under a minute.
-TEST_WORKERS := 1
 TEST_ENV := -e KASA_COLLECTOR_INFLUXDB_URL=http://kasa_test_influxdb:8086 \
             -e KASA_COLLECTOR_INFLUXDB_TOKEN=kasa-test-token \
             -e KASA_COLLECTOR_INFLUXDB_ORG=kasa -e KASA_COLLECTOR_INFLUXDB_BUCKET=kasa
 
-# luxarch:test-block asset v21 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-block`.
+# luxarch:test-block asset v22 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit test-block`.
 # ── Test: THE suite, in the test image, against an isolated stack of real services ───────────────
 # Emitted by `luxarch --emit test-block`; paste below the build core (`luxarch --emit build-core`, v4:
 # it builds with the core's `img_*` helpers and TEST_IMAGE, and the repo's BUILD_ARGS, and quotes every
@@ -2962,12 +3455,16 @@ TEST_ENV := -e KASA_COLLECTOR_INFLUXDB_URL=http://kasa_test_influxdb:8086 \
 #   - WORKERS (v17): the main run is spread over pytest-xdist workers, as many as the suite container's
 #     own caps allow: its CPUs (the cgroup's CPU quota when it has one, `HEAVY_CPUS`; never the host's
 #     core count, which `-n auto` reads), and one worker per 800 MiB of its memory cap (`HEAVY_MEMORY`;
-#     a worker the cap's OOM killer takes fails its test). It prints the count and what set it. The
-#     test-db-bound block gives each worker a database of its own (`<db>_gw0`, ...). The migration
-#     tests' run stays one process. `TEST_WORKERS` (`<suite>_TEST_WORKERS`) is `auto` or the most
-#     workers: `TEST_WORKERS := 1` runs a suite that is not worker-safe in one process. pytest-xdist
-#     belongs in the dev dependency group beside coverage: a run on workers without it fails, saying
-#     so. Worker options in PYTEST_ARGS (`-n auto`, `--numprocesses`,
+#     a worker the cap's OOM killer takes fails its test). It prints the count and what set it. Each
+#     worker has a database of its own (`<db>_gw0`, ..., the test-db-bound block's) and a Redis
+#     database of its own (v22): the block's plugin `luxarch_worker_redis` moves every setting of
+#     TEST_ENV that is a Redis URL to the worker's own database number before any conftest or app code
+#     is imported, and the count never passes the databases the test Redis has (16, unless its compose
+#     service starts with `--databases <n>`). The migration tests' run stays one process.
+#     `TEST_WORKERS` (`<suite>_TEST_WORKERS`) stays `auto`: `repo.test_suite_parallel` reds any other
+#     value, and `luxarch --playbook test-isolation`, "Parallel runs", has the remedy for each
+#     reason a suite was held to one process. pytest-xdist belongs in the dev dependency group beside
+#     coverage: a run on workers without it fails, saying so. Worker options in PYTEST_ARGS (`-n auto`, `--numprocesses`,
 #     `--maxprocesses`) are the block's: they are dropped, saying so, and PYTEST_ARGS holding nothing
 #     else is the whole suite (`make test PYTEST_ARGS='-n auto'` judges the floor and runs the
 #     migration tests).
@@ -3136,9 +3633,8 @@ TEST_MOUNTS ?=
 # Setting: 1 on the ONE suite whose ratchet measures the overlay (it holds the shared tests); every
 # other suite leaves its overlay out of its coverage --------------------------------------------
 TEST_OVERLAY_COV ?=
-# Setting: how many pytest-xdist workers the main run may use (v17): `auto`, as many as the suite
-# container's CPU and memory caps allow, or a whole number, the most; 1: one process, for a suite
-# that is not worker-safe ------------------------------------------------------------------------
+# Setting: how many pytest-xdist workers the main run uses: `auto`, as many as the suite container's
+# CPU and memory caps and the test Redis's databases allow. Leave it (repo.test_suite_parallel) ------
 TEST_WORKERS ?= auto
 # The date the test image's build passes as `--build-arg OS_UPGRADE_DATE` (v17), the image block's:
 # today's UTC date, so a stage that declares `ARG OS_UPGRADE_DATE` above its `apt-get upgrade`
@@ -3653,6 +4149,111 @@ def pytest_unconfigure(config):
 endef
 export LUXARCH_TEST_MAP_PY = $(value test_map_py)
 
+# The block's Redis plugin (v22), written into the run's cfg/py/: the worker count asks it how many workers
+# the test Redis has databases for, and each worker loads it with `-p`. Python, stdlib only; no `$`.
+define test_redis_py
+"""The test block (v22): a Redis database of its own for each pytest-xdist worker.
+
+Every environment setting whose value is a Redis URL (redis://, rediss://, valkey://) names a database
+by the number in its path (none: 0). Worker gwN moves each to that number plus N times the width the
+settings span, so two settings on databases 0 and 1 stay apart and no worker shares a key with another.
+Imported by `-p` in the worker, before any conftest and the app. FLUSHDB empties one database, FLUSHALL
+every worker's; pub/sub channels belong to the server, not to a database.
+"""
+import os
+import re
+import socket
+from urllib.parse import unquote, urlsplit
+
+_SCHEME = re.compile(r"(?:redis|valkey)s?://", re.I)
+_URL = re.compile(r"((?:redis|valkey)s?://[^/?#]*)(?:/([0-9]*))?([?][^#]*)?", re.I)
+# a Redis the plugin cannot move: another scheme (sentinel, a socket), or one named by its parts
+_OTHER = re.compile(r"(?:redis|valkey)[\w+.-]*://", re.I)
+_PART = re.compile(
+    r"(?:.*_)?(?:REDIS|VALKEY)(?:_[A-Z0-9]+)*?_?(?:HOST(?:NAME)?S?|ADDR(?:ESS)?(?:ES)?|PORTS?|DB|DB_?(?:INDEX|NUM(?:BER)?)"
+    r"|DATABASE|SOCKET(?:_PATH)?|SENTINELS?|SERVERS?|ENDPOINTS?|NODES?)",
+    re.I,
+)
+_REMEDY = (
+    ", so every worker would share one database: name the test Redis by one URL, "
+    "redis://<host>:<port>/<number>, in TEST_ENV (luxarch --playbook test-isolation, Parallel runs)"
+)
+
+
+def _settings(env):
+    """{name: (the URL up to its path, its database, its query)}. A Redis a worker cannot be moved off
+    stops the run, by the setting's name (its value may hold a password): a URL that keeps its database
+    anywhere but its path, a sentinel or socket URL, and a host, port or database set on its own."""
+    found = {}
+    for name, value in env.items():
+        v = value.strip()
+        if _SCHEME.match(v):
+            m = _URL.fullmatch(v)
+            if m is None or re.search(r"[?&]db=", m[3] or "", re.I):
+                raise SystemExit(f"REFUSING: {name} is a Redis URL whose database is not the number in its path" + _REMEDY)
+            found[name] = m[1], int(m[2] or 0), m[3] or ""
+        elif _OTHER.match(v):
+            raise SystemExit(f"REFUSING: {name} is a Redis URL of a scheme a worker cannot be given its own database on" + _REMEDY)
+        elif v.lower().startswith("unix://") and re.search(r"[?&]db=|redis|valkey", name + " " + v, re.I):
+            raise SystemExit(f"REFUSING: {name} is a Redis socket URL (unix://)" + _REMEDY)
+        elif _OTHER.search(v):
+            raise SystemExit(f"REFUSING: {name} holds a Redis URL inside its value" + _REMEDY)
+        elif _PART.fullmatch(name):
+            raise SystemExit(f"REFUSING: {name} sets one part of a Redis on its own" + _REMEDY)
+    return found
+
+
+def _databases(url):
+    """How many databases the server has: its own answer; 16, the default, when it gives none (TLS, no
+    CONFIG); None when nothing answers there, so the suite has no such Redis."""
+    u = urlsplit(url)
+    ask = [["CONFIG", "GET", "databases"]]
+    if u.password:
+        ask.insert(0, ["AUTH", *([unquote(u.username)] if u.username else []), unquote(u.password)])
+    try:
+        with socket.create_connection((u.hostname or "localhost", u.port or 6379), 5) as s:
+            if u.scheme.lower().endswith("ss") or u.scheme.lower() == "valkeys":
+                return 16
+            for words in ask:
+                raw = [w.encode() for w in words]
+                s.sendall(b"*%d\r\n" % len(raw) + b"".join(b"%c%d\r\n%s\r\n" % (36, len(w), w) for w in raw))
+            with s.makefile("rb") as f:
+                said = [f.readline() for _ in ask][-1]
+                return int([f.readline() for _ in range(4)][3]) if said.startswith(b"*2") else 16
+    except OSError:
+        return None
+
+
+def _span(found):
+    numbers = [db for _, db, _ in found.values()]
+    return min(numbers), max(numbers) - min(numbers) + 1
+
+
+def fit(env, n):
+    """`n` workers, or as many as the Redis the settings name has databases for, and what to say."""
+    found = _settings(env)
+    have = [d for d in map(_databases, sorted({url for url, _, _ in found.values()})) if d]
+    if not have:
+        return n, ""
+    low, span = _span(found)
+    most = max((min(have) - low) // span, 1)
+    return min(n, most), f", a test Redis of {min(have)} databases (for {most}; --databases <n> in its compose command raises it)"
+
+
+def _move(env, worker):
+    if worker[:2] != "gw" or not worker[2:].isdigit():
+        return
+    found = _settings(env)
+    if found:
+        _, span = _span(found)
+        for name, (url, db, query) in found.items():
+            env[name] = f"{url}/{db + int(worker[2:]) * span}{query}"
+
+
+_move(os.environ, os.environ.get("PYTEST_XDIST_WORKER", ""))
+endef
+export LUXARCH_TEST_REDIS_PY = $(value test_redis_py)
+
 # The suites the run walks: `-` is the one suite of TEST_SUITES empty. `$(call test_suite_var,<suite>,<X>)`
 # names the variable a suite's setting comes from: `-`'s is TEST_<X> itself, a listed suite's is
 # `<suite>_TEST_<X>` when it is set (even to nothing), else TEST_<X>; `test_suite` is its value.
@@ -3781,10 +4382,11 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	mkdir "$$D/cfg" && chmod 711 "$$D/cfg" || exit 2; \
 	bg docker run --rm --init $(guard_caps) $(test_labels) --label "luxarch.test-block.checkout=$$co" -v $(call sq,$(CURDIR)):/repo $(call sq,$(LUXLINT)) --emit-config pytest > "$$D/cfg/pytest.ini" || exit 2; \
 	chmod 644 "$$D/cfg/pytest.ini"; mkdir "$$D/cfg/py" && chmod 755 "$$D/cfg/py" || exit 2; failed=; \
-	printf '%s\n' '"""The test block (v17): how many pytest-xdist workers the caps of this container allow, as pytest words."""' 'import os' 'import sys' 'from importlib.util import find_spec' '' '' 'def _words(path):' '    try:' '        with open(path, encoding="ascii") as f:' '            return f.read().split()' '    except OSError:' '        return []' '' '' 'def _workers(want):' '    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1' '    why = [f"{n} CPUs"]' '    q = _words("/sys/fs/cgroup/cpu.max") or _words("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") + _words("/sys/fs/cgroup/cpu/cpu.cfs_period_us")' '    if len(q) == 2 and q[0].isdigit() and q[1].isdigit() and int(q[1]) > 0:' '        c = max(-(-int(q[0]) // int(q[1])), 1)' '        why.append(f"a CPU quota of {c}")' '        n = min(n, c)' '    m = _words("/sys/fs/cgroup/memory.max") or _words("/sys/fs/cgroup/memory/memory.limit_in_bytes")' '    if m and m[0].isdigit() and int(m[0]) < 1 << 60:' '        k = max(int(m[0]) // 838860800, 1)' '        why.append(f"a memory cap for {k} at 800 MiB each")' '        n = min(n, k)' '    if want != "auto":' '        why.append(f"TEST_WORKERS {want}")' '        n = min(n, int(want))' '    return max(n, 1), ", ".join(why)' '' '' 'def main():' '    n, why = _workers(os.environ.get("LUXARCH_TEST_WORKERS", "auto"))' '    xdist = find_spec("xdist") is not None' '    if n > 1 and not xdist:' '        print(f"FAIL  the suite runs on {n} pytest-xdist workers ({why}), and the test image has no pytest-xdist: add it to the dev dependency group, or set TEST_WORKERS := 1 for a suite that is not worker-safe", file=sys.stderr)' '        return 4' '    many = "s" if n > 1 else ""' '    print(f"suite: {n} worker{many} ({why})", file=sys.stderr)' '    print(f"-n {n} -p luxarch_cov_worker" if n > 1 else "-n 0" if xdist else "")' '    return 0' '' '' 'if __name__ == "__main__":' '    sys.exit(main())' > "$$D/cfg/luxarch_workers.py" && chmod 644 "$$D/cfg/luxarch_workers.py" || exit 2; \
+	printf '%s\n' '"""The test block (v17): how many pytest-xdist workers the caps of this container allow, as pytest words."""' 'import os' 'import sys' 'from importlib.util import find_spec' '' '' 'def _words(path):' '    try:' '        with open(path, encoding="ascii") as f:' '            return f.read().split()' '    except OSError:' '        return []' '' '' 'def _workers(want):' '    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1' '    why = [f"{n} CPUs"]' '    q = _words("/sys/fs/cgroup/cpu.max") or _words("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") + _words("/sys/fs/cgroup/cpu/cpu.cfs_period_us")' '    if len(q) == 2 and q[0].isdigit() and q[1].isdigit() and int(q[1]) > 0:' '        c = max(-(-int(q[0]) // int(q[1])), 1)' '        why.append(f"a CPU quota of {c}")' '        n = min(n, c)' '    m = _words("/sys/fs/cgroup/memory.max") or _words("/sys/fs/cgroup/memory/memory.limit_in_bytes")' '    if m and m[0].isdigit() and int(m[0]) < 1 << 60:' '        k = max(int(m[0]) // 838860800, 1)' '        why.append(f"a memory cap for {k} at 800 MiB each")' '        n = min(n, k)' '    if want != "auto":' '        why.append(f"TEST_WORKERS {want}")' '        n = min(n, int(want))' '    return max(n, 1), ", ".join(why)' '' '' 'def main():' '    n, why = _workers(os.environ.get("LUXARCH_TEST_WORKERS", "auto"))' '    if n > 1:' '        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "py"))' '        from luxarch_worker_redis import fit' '' '        n, more = fit(os.environ, n)' '        why += more' '    xdist = find_spec("xdist") is not None' '    if n > 1 and not xdist:' '        print(f"FAIL  the suite runs on {n} pytest-xdist workers ({why}), and the test image has no pytest-xdist: add it to the dev dependency group", file=sys.stderr)' '        return 4' '    many = "s" if n > 1 else ""' '    print(f"suite: {n} worker{many} ({why})", file=sys.stderr)' '    print(f"-n {n} -p luxarch_worker_redis -p luxarch_cov_worker" if n > 1 else "-n 0" if xdist else "")' '    return 0' '' '' 'if __name__ == "__main__":' '    sys.exit(main())' > "$$D/cfg/luxarch_workers.py" && chmod 644 "$$D/cfg/luxarch_workers.py" || exit 2; \
 	printf '%s\n' "$$LUXARCH_TEST_AFFECTED_PY" > "$$D/cfg/luxarch_affected.py" && chmod 644 "$$D/cfg/luxarch_affected.py" || exit 2; \
 	printf '%s\n' '"""The test block (v17): coverage.py in each pytest-xdist worker, from its first import, as coverage run measures the controller."""' 'import os' '' 'import coverage' 'import pytest' '' '_cov = None' 'if os.environ.get("PYTEST_XDIST_WORKER") and coverage.Coverage.current() is None:' '    _omit = [w for w in os.environ.get("LUXARCH_TEST_OMIT", "").split(",") if w]' '    _cov = coverage.Coverage(branch=True, source=os.environ["LUXARCH_TEST_COV"].split(","), omit=_omit or None, data_suffix=True)' '    _cov.start()' '' '' '@pytest.hookimpl(trylast=True)' 'def pytest_unconfigure(config):' '    if _cov is not None:' '        _cov.stop()' '        _cov.save()' > "$$D/cfg/py/luxarch_cov_worker.py" && chmod 644 "$$D/cfg/py/luxarch_cov_worker.py" || exit 2; \
 	printf '%s\n' "$$LUXARCH_TEST_MAP_PY" > "$$D/cfg/py/luxarch_test_map.py" && chmod 644 "$$D/cfg/py/luxarch_test_map.py" || exit 2; \
+	printf '%s\n' "$$LUXARCH_TEST_REDIS_PY" > "$$D/cfg/py/luxarch_worker_redis.py" && chmod 644 "$$D/cfg/py/luxarch_worker_redis.py" || exit 2; \
 	$(foreach s,$(test_suites),insuite=1; ( \
 	  p="$$run"$(if $(filter -,$(s)),,-$$(printf '%s' $(call sq,$(s)) | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')); out="$$D/$$p"; \
 	  img=$(call sq,$(call img_test,$(call test_suite_image,$(s))))-"$$tok"; \
@@ -3792,7 +4394,7 @@ test: test-reap ## THE suite (each of TEST_SUITES in turn): its own test image, 
 	  trap 'trap "" HUP INT TERM; ok=; for t in 1 2 3; do ( trap - HUP INT TERM; dc down --volumes --remove-orphans ) >/dev/null 2>&1; ( trap - HUP INT TERM; exec docker network rm "$$p-suite" ) >/dev/null 2>&1; [ -z "$$(trap - HUP INT TERM; docker network ls -q --filter "label=com.docker.compose.project=$$p"; docker volume ls -q --filter "label=com.docker.compose.project=$$p")" ] && { ok=1; break; }; done; if [ -n "$$ok" ]; then ( trap - HUP INT TERM; exec docker rmi -f "$$img" ) >/dev/null 2>&1; else printf "FAIL  the test stack %s did not come down (its networks or volumes remain): make test-reap removes it once they are free\n" "$$p"; exit 1; fi' EXIT; \
 	  trap '[ -z "$$kid" ] || tree "$$kid"' TERM; \
 	  mkdir "$$out" && chmod 733 "$$out" || exit 2; \
-	  wk=$(call sq,$(strip $(call test_suite,$(s),WORKERS))); case "$$wk" in (auto) ;; (''|0*|*[!0-9]*) printf 'REFUSING: %s is %s: auto (as many pytest-xdist workers as the suite container'"'"'s CPU and memory caps allow) or the most workers, a whole number from 1 (1: one process, for a suite that is not worker-safe)\n' $(call sq,$(call test_suite_var,$(s),WORKERS)) "$$wk"; exit 2;; esac; \
+	  wk=$(call sq,$(strip $(call test_suite,$(s),WORKERS))); case "$$wk" in (auto) ;; (''|0*|*[!0-9]*) printf 'REFUSING: %s is %s: auto (as many pytest-xdist workers as the suite container'"'"'s CPU and memory caps allow) or the most workers, a whole number from 1\n' $(call sq,$(call test_suite_var,$(s),WORKERS)) "$$wk"; exit 2;; esac; \
 	  mig=$(call sq,$(call test_suite,$(s),MIGRATIONS)); mig=$${mig%/}; \
 	  if [ -n "$$mig" ]; then case "/$$mig/" in (//*|*/../*|*/./*) mig=;; esac; case "$$mig" in (migrations|*/migrations) ;; (*) mig=;; esac; \
 	    [ -n "$$mig" ] && [ -d $(call sq,$(CURDIR)/$(call test_suite,$(s),WORKDIR))/"$$mig" ] \
@@ -4046,7 +4648,7 @@ test-e2e: harness-build ## Hardware-free end-to-end test: fake Kasa devices -> c
 # `check` is a GATE, not a report: Make stops at the FIRST failing step. For the full red board
 # (every red at once, phase-ordered + file-clustered) run `make plan`.
 # See luxarch --doc FLEET-MAKEFILE-STANDARD.
-# luxarch:check-gate asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit check-gate`.
+# luxarch:check-gate asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit check-gate`.
 # ── The fleet gate: every leg runs, then the gate fails naming each red leg ───────────────────────
 # Emitted by `luxarch --emit check-gate`; it replaces a hand-written `check:` line. A gate written as a
 # prerequisite list (`check: … lint mypy test arch …`) stops at the FIRST failing leg: one ruff finding
@@ -4129,8 +4731,8 @@ test-e2e: harness-build ## Hardware-free end-to-end test: fake Kasa devices -> c
 # `test-affected` (test-block v20), which runs only the tests the change can reach and the whole suite
 # when it cannot tell. Only `make land-gate` given alone narrows it: `make check`, and a `check` any
 # other goal reaches, runs the whole suite. A makefile without the test block (no `land_test_leg`
-# set with `override` there) keeps `test`. `test-affected` is never recorded: what it runs depends
-# on the change, not only the tree. The full suite runs in `make check` (release, and prod-deploy v8
+# set with `override` there) keeps `test`. What `test-affected` runs depends on the
+# change, not only the tree, so it has a record of its own (v15). The full suite runs in `make check` (release, and prod-deploy v8
 # before a deploy). The record's key also holds every value that narrows the test leg (PYTEST_ARGS,
 # TEST_SUITES, TEST_FILES, FILES, SUITE, as this make sees them), so a narrowed run never stands for
 # the whole one.
@@ -4177,11 +4779,40 @@ test-e2e: harness-build ## Hardware-free end-to-end test: fake Kasa devices -> c
 # A leg is running while it has written no result file and its process is still the gate's own child
 # (read from /proc where the system has it): a process id alone is not proof, because the kernel hands
 # an ended leg's id to the next process.
+# v15: a gate that ran to its end on a clean checkout, red or green, writes `.gate` beside the record of
+# its green legs: the commit, the legs that ran (a reused one among them) and the legs that failed.
+# `worktree.py ready` and `land` read it and refuse a branch no gate passed. A run the caller's environment narrowed
+# (PYTEST_ARGS, TEST_SUITES, TEST_FILES, FILES, SUITE) writes none, nor does one whose checkout was not
+# clean at its start and at its end, or whose HEAD moved; the gate then says NOT RECORDED and why. It is
+# written under the key as it is at the end: a guard image a leg pulled changes the key, not the tree.
+# v15: under `make land-gate` the tests that passed for a branch are not run again for the same code when
+# the land queue gates it. The queue commits the guards' three status files before it gates, so its tree
+# is never the branch's own; every other leg reads that new tree. A pass of the tests is kept for every
+# file of the commit but those three, with the legs, makefiles, build inputs and guard images of the tree's
+# own record, and it records the commit it passed at. Where no test names a status file, it stands (the
+# test selectors read none of them as a change, and the guards' ratchet judges them). Where a test names
+# one, it stands for a tree whose status files are its commit's; on a tree that differs from that commit
+# in the status files alone, `test-affected` runs again with LUXARCH_LAND_BASE and LUXARCH_GATE_PASSED_AT
+# set to that commit (never from the caller), so it runs the tests those files reach, not the branch's
+# whole selection. Less the commit an image is stamped with. A narrowed pass is kept for the merge base and the test map
+# its selection was read from, too: when either moved, another test may be selected, so it runs. A pass of
+# the whole suite (`test`, or a `test-affected` whose first lines say it could not narrow) stands for any
+# selection. The names of the files git ignores in the checkout are in the key as well, caches aside: a
+# test may read one the queue's clean checkout does not hold. `make check` takes neither: its own `test` is kept for the whole tree alone.
 
 # Setting: the legs, in order, set in the makefile. An app repo's are exactly these; a repo with more
 # legs (a guard's own parity suite) appends them. Removing one reds repo.makefile_canonical ----------
 CHECK_LEGS ?= lint mypy test arch audit gitleaks
 unexport CHECK_LEGS
+# Setting: legs that run before the others, one at a time, and end the gate at the first red (v15): checks
+# of the whole repository that take seconds. Everything they check is in another leg too, so a makefile
+# that sets none tests no less. `worktree.py ready` runs them on the branch. Read from the makefile alone.
+# `lint`, `mypy`, `arch` and `audit` are left out: each stays red while a repo has standing guard reds, and
+# would end every gate before a test ran.
+GATE_FIRST ?=
+unexport GATE_FIRST
+override gate_first = $(if $(filter environment% command,$(origin GATE_FIRST)),,$(filter-out lint mypy arch audit,$(GATE_FIRST)))
+unexport gate_first
 # Setting: seconds between the gate's progress lines while legs run; 0 prints none ------------------
 GATE_PROGRESS_SECS ?= 60
 unexport GATE_PROGRESS_SECS
@@ -4207,9 +4838,18 @@ unexport gate_images
 # The build arguments the record is keyed on: BUILD_ARGS less the build's time stamp (both spellings).
 override gate_build_args = $(filter-out --build-arg=BUILD_TIMESTAMP=% --label=org.opencontainers.image.created=%,$(subst --label org.opencontainers.image.created=,--label=org.opencontainers.image.created=,$(subst --build-arg BUILD_TIMESTAMP=,--build-arg=BUILD_TIMESTAMP=,$(strip $(BUILD_ARGS)))))
 unexport gate_build_args
+# The same for a pass of the tests, less the commit an image is stamped with: the status commit moves it.
+override gate_test_args = $(filter-out --build-arg=BUILD_COMMIT=% --label=org.opencontainers.image.revision=%,$(subst --label org.opencontainers.image.revision=,--label=org.opencontainers.image.revision=,$(subst --build-arg BUILD_COMMIT=,--build-arg=BUILD_COMMIT=,$(gate_build_args))))
+unexport gate_test_args
+# The base `test-affected` reads the change from when LUXARCH_LAND_BASE names none.
+override gate_test_base = $(or $(strip $(TEST_AFFECTED_BASE)),$(strip $(LAND_GATE_BASE)))
+unexport gate_test_base
 # The values that narrow the test leg the record is keyed on (v12): a narrowed suite is another run.
 override gate_narrowing = $(foreach v,PYTEST_ARGS TEST_SUITES TEST_FILES FILES SUITE,$(v)=$(strip $($(v))))
 unexport gate_narrowing
+# Those of them the caller's environment or command line set (v15): such a run writes no `.gate`.
+override gate_narrowed = $(strip $(foreach v,PYTEST_ARGS TEST_SUITES TEST_FILES FILES SUITE,$(if $(filter environment% command,$(origin $(v))),$(if $(strip $($(v))),$(v)))))
+unexport gate_narrowed
 
 check: override MAKEOVERRIDES :=
 .PHONY: check
@@ -4218,8 +4858,18 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 	$(if $(and $(value guard_slice),$(wildcard /sys/fs/cgroup/cgroup.controllers)),$(if $(guard_slice),,printf '%s\n' 'make check: this machine has no $(subst ','\'',$(FLEET_CI_SLICE)) (systemd gives it no cgroup: systemctl show -p ControlGroup $(subst ','\'',$(FLEET_CI_SLICE))), so each container is capped alone and nothing bounds them together: install it (luxarch --doc FLEET-AGENT-CONDUCT-STANDARD, "Shared machine")' >&2;)) \
 	$(MAKE) --no-print-directory guard-version-check || exit 2; $(MAKE) --no-print-directory honest || exit 2; \
 	D=$$(mktemp -d) || exit 2; pids=; slots=; running=; trap 'trap "" HUP INT TERM; [ -z "$$pids" ] || kill $$pids 2>/dev/null || :; rm -rf "$$D"' EXIT; trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM; \
-	gate_key() { s=$$(git -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null 8<&- 9<&-) && [ -z "$$s" ] && t=$$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) && c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && k=$$({ printf '%s\n' "$$t" '$(subst ','\'',$(CHECK_LEGS))' 'OS_UPGRADE_DATE=$(subst ','\'',$(OS_UPGRADE_DATE))' 'BUILD_ARGS=$(subst ','\'',$(gate_build_args))' 'NARROWING=$(subst ','\'',$(gate_narrowing))'; $(if $(strip $(gate_images)),docker image inspect --format '{{.Id}}' -- $(foreach i,$(gate_images),'$(subst ','\'',$(i))') 2>&1 < /dev/null || :;) cat -- $(foreach f,$(MAKEFILE_LIST),'$(subst ','\'',$(f))'); } | git hash-object --stdin) && printf '%s/luxarch-gate/%s\n' "$$c" "$$k"; }; \
-	R=; case '$(filter-out -%,$(firstword $(MAKEFLAGS)))' in *n*) ;; *) R=$$(gate_key) || R=;; esac; \
+	gate_in() { printf '%s\n' '$(subst ','\'',$(CHECK_LEGS))' 'OS_UPGRADE_DATE=$(subst ','\'',$(OS_UPGRADE_DATE))' "BUILD_ARGS=$$1" 'NARROWING=$(subst ','\'',$(gate_narrowing))'; $(if $(strip $(gate_images)),docker image inspect --format '{{.Id}}' -- $(foreach i,$(gate_images),'$(subst ','\'',$(i))') 2>&1 < /dev/null || :;) cat -- $(foreach f,$(MAKEFILE_LIST),'$(subst ','\'',$(f))'); }; \
+	gate_key() { s=$$(git -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null 8<&- 9<&-) && [ -z "$$s" ] && t=$$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) && c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && k=$$({ printf '%s\n' "$$t"; gate_in '$(subst ','\'',$(gate_build_args))'; } | git hash-object --stdin) && printf '%s/luxarch-gate/%s\n' "$$c" "$$k"; }; \
+	test_key() { c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && t=$$(git ls-tree -r --full-tree HEAD 2>/dev/null | awk -F '\t' '$$2 !~ /^[.]lux(arch|lint|audit)-status[.]json$$/') && [ -n "$$t" ] && k=$$({ printf 'tests\n%s\n' "$$t"; git -c core.fsmonitor=false ls-files --others --ignored --exclude-standard --directory 2>/dev/null 8<&- 9<&- | grep -vE '(^|/)([.]claude|__pycache__|htmlcov|[.](pytest|ruff|mypy)_cache)/|[.]pyc$$|(^|/)[.]coverage[^/]*$$'; gate_in '$(subst ','\'',$(gate_test_args))'; } | git hash-object --stdin) && printf '%s/luxarch-gate/%s\n' "$$c" "$$k"; }; \
+	pick_key() { b=$${LUXARCH_LAND_BASE:-}; [ -n "$$b" ] || b='$(subst ','\'',$(gate_test_base))'; case "$$b" in ''|-*) return 1;; esac; b=$$(git rev-parse -q --verify "$$b^{commit}" 2>/dev/null) && b=$$(git merge-base HEAD "$$b" 2>/dev/null) && c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && m=$$({ cat -- "$$c/luxarch-test-map.json" 2>/dev/null || echo none; } | git hash-object --stdin) && printf 'test-affected.%s.%s\n' "$$b" "$$m"; }; \
+	gc=$$(git rev-parse -q --verify HEAD 2>/dev/null) || gc=; R=; case '$(filter-out -%,$(firstword $(MAKEFLAGS)))' in *n*) ;; *) R=$$(gate_key) || R=; [ -n "$$R" ] || printf '%s\n' 'gate: this checkout has uncommitted changes (or git cannot read it), so this run is not recorded; worktree.py ready and land take only a recorded one: commit, then run it' >&2;; esac; \
+	T=; P=; if [ -n "$$R" ]; then T=$$(test_key) || T=; P=$$(pick_key) || P=; fi; \
+	passed_at() { case "$$1" in audit|gitleaks) return 0;; test-affected) ;; *) find "$$R/$$2" -mmin -1440 2>/dev/null;; esac; [ "$$G" = land-gate ] && [ -n "$$T" ] || return 0; for m in $$(t_marks "$$1"); do ! t_same "$$m" || printf '%s\n' "$$m"; done; }; \
+	t_marks() { case "$$1" in test|test-affected) find "$$T/test" -mmin -1440 2>/dev/null;; esac; [ "$$1" != test-affected ] || [ -z "$$P" ] || find "$$T/$$P" -mmin -1440 2>/dev/null; }; \
+	t_named() { git grep -lE 'lux(arch|lint|audit)-status|-status.{0,2}json' HEAD 2>/dev/null | grep -qE '[:/](tests?/|test_[^/]*$$|conftest[.]py$$)'; }; \
+	t_at() { c=$$(head -n 1 "$$1" 2>/dev/null) && case "$$c" in ''|-*) return 1;; esac && c=$$(git rev-parse -q --verify "$$c^{commit}" 2>/dev/null) && d=$$(git -c core.quotepath=on diff --name-only --no-renames --no-ext-diff --no-textconv --no-relative "$$c" HEAD -- 2>/dev/null) && [ -z "$$(printf '%s\n' "$$d" | grep -vxE '[.]lux(arch|lint|audit)-status[.]json' | sed '/^$$/d')" ] && printf '%s %s\n' "$$c" "$$(printf '%s' "$$d" | grep -c . || :)"; }; \
+	t_same() { ! t_named || { a=$$(t_at "$$1") && [ "$${a#* }" = 0 ]; }; }; \
+	t_since() { [ "$$G" = land-gate ] && [ -n "$$T" ] && t_named || return 1; for m in $$(t_marks test-affected); do a=$$(t_at "$$m") || continue; printf '%s\n' "$${a% *}"; return 0; done; return 1; }; \
 	G=check; S=; W=; if [ '$(if $(and $(land_gate_alone),$(filter override,$(origin LUXARCH_LAND_GATE_RUN))),$(LUXARCH_LAND_GATE_RUN))' = 1 ]; then G=land-gate; lg_b='$(subst ','\'',$(LAND_GATE_BASE))'; lg_v=; lg_mb=; \
 	  case "$$lg_b" in ''|-*) W="LAND_GATE_BASE ($$lg_b) is not a branch name";; *) \
 	    if lg_mb=$$(git rev-parse -q --verify "$$lg_b^{commit}" 2>/dev/null 8<&- 9<&-) && lg_mb=$$(git merge-base HEAD "$$lg_mb" 2>/dev/null 8<&- 9<&-) && lg_h=$$(git -c core.fsmonitor=false ls-files -v --full-name -- :/ 2>/dev/null 8<&- 9<&-) && lg_p=$$(git -c core.quotepath=on -c core.fsmonitor=false diff --raw --no-abbrev --no-renames --no-color --no-ext-diff --no-relative --ignore-submodules=none "$$lg_mb" -- 2>/dev/null 8<&- 9<&-) && lg_u=$$(git -c core.quotepath=on -c core.fsmonitor=false ls-files --others --exclude-standard --full-name -- :/ 2>/dev/null 8<&- 9<&-); then \
@@ -4232,29 +4882,37 @@ check: ## THE fleet gate: runs every leg, then fails naming each red one
 	    case "$$lg_r" in skip\ *|run\ *) S=$$(printf '%s\n' "$$lg_r" | awk '$$1 == "skip" { printf " %s", $$2 }'); printf '%s\n' "$$lg_r" | awk '$$1 == "run" { l = $$2; $$1 = ""; $$2 = ""; sub(/^ +/, ""); printf "make land-gate: %s runs on this documentation-only change: %s (the table: check-gate v13)\n", l, $$0 }'; [ -n "$$S" ] || W="neither mypy nor audit can be skipped (above)";; *) W="make's database could not be read, so nothing shows what mypy and audit read";; esac;; other\ *) W="$$lg_f is not documentation, so any leg can read it";; none\ *) W="the branch changes nothing against $$lg_b, so nothing shows which legs it can reach";; esac; \
 	  if [ -n "$$S" ]; then printf 'make land-gate: the %s path(s) the branch changes against %s (merge base %s) are all documentation (*.md, *.rst, an image under docs/), which the emitted guard-run mypy and audit legs do not read: skipped:%s; every other leg runs (the table: check-gate v13)\n' "$$lg_n" "$$lg_b" "$$(printf '%s' "$$lg_mb" | cut -c1-12)" "$$S"; \
 	  else printf 'make land-gate: every leg runs: %s (the table: check-gate v13)\n' "$$W"; fi; fi; \
-	i=0; for leg in $(check_legs); do \
+	first=; fran=; fpassed=; for fl in $(gate_first); do n=$$(printf '%s' "$$fl" | tr -c 'A-Za-z0-9_.-' '_'); fran="$$fran $$fl"; \
+	  if [ -n "$$R" ] && [ -n "$$(find "$$R/$$n" -mmin -1440 2>/dev/null)" ]; then printf '\n── make %s: passed on this tree, not run again\n' "$$fl"; continue; fi; \
+	  printf '\n── make %s (it runs first)\n' "$$fl"; if $(MAKE) --no-print-directory "$$fl" < /dev/null; then fpassed="$$fpassed $$n"; else first=" $$fl"; break; fi; done; \
+	i=0; for leg in $(check_legs); do [ -z "$$first" ] || break; \
 	  i=$$((i + 1)); n=$$(printf '%s' "$$leg" | tr -c 'A-Za-z0-9_.-' '_'); \
 	  case " $$S " in *" $$leg "*) slots="$$slots +"; continue;; esac; \
-	  if [ -n "$$R" ] && [ "$$leg" != audit ] && [ "$$leg" != gitleaks ] && [ "$$leg" != test-affected ] && [ -n "$$(find "$$R/$$n" -mmin -1440 2>/dev/null)" ]; then slots="$$slots -"; continue; fi; \
-	  ( started=$$(date +%s); rc=0; $(MAKE) --no-print-directory "$$leg" > "$$D/$$i.log" 2>&1 < /dev/null || rc=$$?; printf '%s %s\n' "$$rc" "$$(($$(date +%s) - started))" > "$$D/$$i.rc" ) & pids="$$pids $$!"; slots="$$slots $$!"; running="$$running $$i:$$!:$$leg"; \
+	  if [ -n "$$R" ] && [ -n "$$(passed_at "$$leg" "$$n")" ]; then slots="$$slots -"; continue; fi; \
+	  na=; [ "$$leg" != test-affected ] || [ -z "$$R" ] || na=$$(t_since) || na=; \
+	  ( unset LUXARCH_GATE_PASSED_AT; started=$$(date +%s); rc=0; : > "$$D/$$i.log"; if [ -n "$$na" ]; then printf '── make %s: its tests passed at %s, whose tree is this one but for the guards'"'"' status files: it runs what they reach (check-gate v15)\n' "$$leg" "$$na" > "$$D/$$i.log"; fi; $(if $(filter test-affected,$(check_legs)),if [ -n "$$na" ]; then LUXARCH_LAND_BASE="$$na" LUXARCH_GATE_PASSED_AT="$$na" $(MAKE) --no-print-directory test-affected >> "$$D/$$i.log" 2>&1 < /dev/null || rc=$$?; else )$(MAKE) --no-print-directory "$$leg" >> "$$D/$$i.log" 2>&1 < /dev/null || rc=$$?$(if $(filter test-affected,$(check_legs)),; fi); printf '%s %s\n' "$$rc" "$$(($$(date +%s) - started))" > "$$D/$$i.rc" ) & pids="$$pids $$!"; slots="$$slots $$!"; running="$$running $$i:$$!:$$leg"; \
 	done; \
 	gp='$(subst ','\'',$(strip $(GATE_PROGRESS_SECS)))'; case "$$gp" in ''|*[!0-9]*) gp=0;; esac; gs=$$(date +%s); \
 	lg_alive() { [ ! -f "$$D/$$1.rc" ] || return 1; if [ -r "/proc/$$2/stat" ]; then [ "$$(sed 's/.*) [A-Za-z] //' "/proc/$$2/stat" 2>/dev/null | cut -d ' ' -f 1)" = "$$$$" ]; else kill -0 "$$2" 2>/dev/null; fi; }; \
 	progress() { now=$$(date +%s); for e in $$running; do ei=$${e%%:*}; ep=$${e#*:}; el=$${ep#*:}; ep=$${ep%%:*}; lg_alive "$$ei" "$$ep" || continue; et=$$((now - gs)); last=$$(tail -n 40 "$$D/$$ei.log" 2>/dev/null | tr -d '\r' | sed '/^[[:space:]]*$$/d' | tail -n 1 | cut -c 1-160); printf '── make %s: running %sm %ss · %s\n' "$$el" "$$((et / 60))" "$$((et % 60))" "$${last:-(no output yet)}"; done; }; \
 	if [ "$$gp" -gt 0 ] && [ -n "$$running" ]; then for e in $$running; do ei=$${e%%:*}; el=$${e#*:}; el=$${el#*:}; printf '── %s runs; its output so far: tail -f %s/%s.log\n' "$$el" "$$D" "$$ei"; done; fi; \
-	set -- $$slots; failed=; passed=; reused=; skipped=; ran=; i=0; for leg in $(check_legs); do \
+	set -- $$slots; failed=$$first; passed=$$fpassed; tpassed=; reused=; skipped=; ran=$$fran; i=0; for leg in $(check_legs); do [ -z "$$first" ] || break; \
 	  i=$$((i + 1)); n=$$(printf '%s' "$$leg" | tr -c 'A-Za-z0-9_.-' '_'); p=$$1; shift; \
 	  case "$$p" in +|-) ;; *) if [ "$$gp" -gt 0 ]; then while lg_alive "$$i" "$$p"; do w=0; while [ "$$w" -lt "$$gp" ] && lg_alive "$$i" "$$p"; do sleep 1; w=$$((w + 1)); done; ! lg_alive "$$i" "$$p" || progress; done; fi;; esac; \
 	  printf '\n── make %s\n' "$$leg"; \
 	  if [ "$$p" = + ]; then skipped="$$skipped $$leg"; printf '── make %s: skipped: no path the branch changes can reach it (every one is documentation)\n' "$$leg"; continue; fi; ran="$$ran $$leg"; \
-	  if [ "$$p" = - ]; then reused="$$reused $$leg"; printf '── make %s: passed on this tree at %s, not run again\n' "$$leg" "$$(date -r "$$R/$$n" '+%F %T' 2>/dev/null || echo 'an earlier run')"; continue; fi; \
+	  if [ "$$p" = - ]; then reused="$$reused $$leg"; printf '── make %s: passed on this tree at %s, not run again\n' "$$leg" "$$(date -r "$$(passed_at "$$leg" "$$n" | head -n 1)" '+%F %T' 2>/dev/null || echo 'an earlier run')"; continue; fi; \
 	  wait "$$p" 2>/dev/null || :; rc=; secs=; [ ! -f "$$D/$$i.rc" ] || read -r rc secs < "$$D/$$i.rc"; \
 	  cat "$$D/$$i.log" 2>/dev/null || :; \
 	  if [ "$$rc" != 0 ]; then failed="$$failed $$leg"; elif [ "$$leg" != audit ] && [ "$$leg" != gitleaks ] && [ "$$leg" != test-affected ]; then passed="$$passed $$n"; fi; \
+	  if [ "$$rc" = 0 ]; then case "$$leg" in test) tpassed=test;; test-affected) tpassed=$$P; ! awk '/^── make test-affected: its tests passed at / { next } !/^test-affected: / { exit } /^test-affected: the whole suite/ { f = 1; exit } END { exit !f }' "$$D/$$i.log" || tpassed=test;; esac; fi; \
 	  printf '── make %s: %ss\n' "$$leg" "$${secs:-?}"; \
 	done; pids=; \
 	if [ -n "$$R" ] && [ -n "$$passed" ] && [ "$$(gate_key)" = "$$R" ] && mkdir -p "$$R"; then for n in $$passed; do : > "$$R/$$n"; done; fi; \
+	if [ -n "$$T" ] && [ -n "$$tpassed" ] && [ "$$(gate_key)" = "$$R" ] && [ "$$(test_key)" = "$$T" ] && { [ "$$tpassed" = test ] || [ "$$(pick_key)" = "$$tpassed" ]; } && mkdir -p "$$T"; then printf '%s\n' "$$gc" > "$$T/$$tpassed"; fi; \
+	case '$(filter-out -%,$(firstword $(MAKEFLAGS)))' in *n*) ;; *) gw=; gk=; if [ -z "$$R" ]; then gw='the checkout had uncommitted changes when it started'; elif [ -n '$(gate_narrowed)' ]; then gw='$(gate_narrowed) from the environment narrowed it: unset it'; elif [ "$$(git rev-parse -q --verify HEAD 2>/dev/null)" != "$$gc" ]; then gw='HEAD moved while it ran'; elif ! gk=$$(gate_key) || [ -z "$$gk" ]; then gw="a leg left files git sees as changes (remove them, or add them to .gitignore): $$(git -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null 8<&- 9<&- | head -n 5 | tr '\n' ';')"; elif ! { mkdir -p "$$gk" && printf 'commit %s\nran%s\nfailed%s\n' "$$gc" "$$ran" "$$failed" > "$$gk/.gate.$$$$" && mv -f "$$gk/.gate.$$$$" "$$gk/.gate"; }; then gw='its record could not be written'; fi; [ -z "$$gw" ] || printf '\ngate: NOT RECORDED: %s. worktree.py ready and land will ask for this gate again\n' "$$gw" >&2;; esac; \
 	if [ -n "$$R" ]; then for d in "$${R%/*}"/*/; do [ ! -d "$$d" ] || [ -n "$$(find "$$d" -type f -mmin -1440 2>/dev/null)" ] || find "$$d" -depth -delete 2>/dev/null || :; done; fi; \
+	if [ -n "$$first" ]; then printf '\n✗ make check FAILED:%s (every leg ran that runs first, up to this one; the others were not run)\n' "$$first"; exit 1; fi; \
 	if [ -n "$$failed" ]; then printf '\n✗ make check FAILED:%s (every leg ran%s; each one is above)\n' "$$failed" "$${skipped:+ that the change can reach; skipped:$$skipped}"; exit 1; fi; \
 	case '$(filter-out -%,$(firstword $(MAKEFLAGS)))' in *n*) printf '\nmake -n: the legs above were printed, not run, so make %s gives no verdict\n' "$$G"; exit 1;; esac; \
 	printf '\n✓ make %s: every leg passed (%s)%s%s\n' "$$G" "$${ran# }" "$${reused:+, on an earlier run on this tree:$$reused}" "$${skipped:+; skipped, as no path the change makes can reach them:$$skipped (make check runs them)}"
@@ -6154,7 +6812,7 @@ END { flush() }
 endef
 unexport gitleaks_objects_awk
 
-# luxarch:gitleaks-context asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks-context`.
+# luxarch:gitleaks-context asset v3 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit gitleaks-context`.
 # ── The gitleaks block's build-context stager: what each image build would send, laid out and copied ──
 # Emitted by `luxarch --emit gitleaks-context`. Paste it into the Makefile directly BELOW the
 # gitleaks-objects block: the gitleaks block's working-tree pass runs this program, and refuses when it
@@ -6166,7 +6824,9 @@ unexport gitleaks_objects_awk
 # out whole never walked; an ignore file holding an escape or a class `kind` does not read, or a byte
 # outside printable ASCII, is not read here, so every path in that context is laid out), and `copy`
 # copies each path in `sent` out of the checkout, a link as a link and a file with its NUL bytes
-# stripped. Paths are bytes end to end.
+# stripped, below one empty line: gitleaks drops a file, and says nothing, when its first bytes are
+# those of a program, a PDF or another binary type (so a finding's line reads one higher than the
+# file's). Paths are bytes end to end.
 # The builds this makefile's image block declares, one `<context><TAB><Dockerfile>` line each, for
 # the working-tree pass: each image of IMAGES (or the one image) by the build core's `img_context` and
 # `img_dockerfile`, the mirror when MIRROR_VERSION is set, and each `--build-context <name>=<dir>` in
@@ -6314,6 +6974,7 @@ elif mode == "copy":
             os.symlink(os.readlink(src), dst)
             continue
         with open(src, "rb") as i, open(dst, "wb") as o:
+            o.write(b"\n")
             for chunk in iter(lambda: i.read(1 << 20), b""):
                 o.write(chunk.replace(b"\0", b""))
 endef

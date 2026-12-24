@@ -1,4 +1,4 @@
-# luxarch:logging asset v16 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
+# luxarch:logging asset v17 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit logging`.
 """The fleet's ONE logging setup: standard-library `logging`, one JSON line per record on stdout.
 
 Why the standard library (sources in `luxarch --playbook logging`): every log platform the fleet might
@@ -262,9 +262,12 @@ def _as_is(value: object) -> bool:
 
 def _json_text(value: object) -> tuple[bool, str]:
     """What the JSON line writes for `value`: its JSON (`str()` for what JSON has no form for), or,
-    when JSON cannot hold it at all (NaN, a non-string key, a cycle), the string `_plain` gives."""
+    when JSON cannot hold it at all (NaN, a non-string key, a cycle), the string `_plain` gives. One
+    written as a string (an error, a path) is that string, not its JSON: there a quote or a line break
+    is an escape, and a redactor's pattern that looks for one finds none."""
     try:
-        return True, json.dumps(value, default=str, ensure_ascii=False, allow_nan=False)
+        text = json.dumps(value, default=str, ensure_ascii=False, allow_nan=False)
+        return (False, json.loads(text)) if text.startswith('"') else (True, text)
     except Exception:  # any error a value raises costs the value, never the line
         return False, str(_plain(value))
 

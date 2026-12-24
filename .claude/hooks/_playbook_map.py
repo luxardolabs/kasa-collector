@@ -133,6 +133,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "repo.build_context_hygiene": ("build-context-hygiene",),
     "repo.compose_command_no_orphan_flags": ("compose-hygiene",),
     "repo.compose_conventions": ("compose-hygiene",),
+    "repo.compose_file_mounts_fail_closed": ("compose-hygiene",),
     "repo.compose_healthcheck_canonical": ("compose-hygiene",),
     "repo.compose_jaeger_bounded": ("compose-hygiene",),
     "repo.compose_logs_bounded": ("compose-hygiene",),
@@ -142,6 +143,7 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "repo.compose_restarts_after_kill": ("compose-hygiene",),
     "repo.exceptions_reviewed": ("exceptions-review",),
     "repo.fleet_dep_floor": ("otel-instrumentors", "sqlalchemy-2-1"),
+    "repo.front_upstream_pinned": ("compose-hygiene",),
     "repo.guard_images_run_through_guard_run": ("guard-run",),
     "repo.guard_status_current": ("guard-status",),
     "repo.images_on_fleet_line": ("postgres-major-upgrade",),
@@ -157,4 +159,5 @@ PLAYBOOKS: dict[str, tuple[str, ...]] = {
     "repo.prod_host_declared": ("prod-edge",),
     "repo.python_bytecode_compiled": ("python-bytecode",),
     "repo.runtime_user_cannot_write_code": ("compose-hygiene",),
+    "repo.test_suite_parallel": ("test-isolation",),
 }

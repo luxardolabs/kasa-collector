@@ -141,7 +141,12 @@ services:
       # The image DECLARES /etc/influxdb2 too (the CLI config setup mode writes). Unmapped,
       # every `up` minted an anonymous volume and every `down` abandoned it.
       - kasa_influxdb_config:/etc/influxdb2
-      - ./ops/influxdb/init-dbrp.sh:/docker-entrypoint-initdb.d/init-dbrp.sh:ro
+      - type: bind
+        source: ./ops/influxdb/init-dbrp.sh
+        target: /docker-entrypoint-initdb.d/init-dbrp.sh
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       kasa_dev:
         ipv4_address: ${KASA_DEV_INFLUX_ADDR:-10.210.250.10}
@@ -163,7 +168,12 @@ services:
     # arrives as a directory, which sh would run as a silent exit 0.
     entrypoint: ["/bin/sh", "-c", "test -f /ops/dev-entrypoint.sh || { echo 'REFUSING: /ops/dev-entrypoint.sh is not mounted: run the dev stack from a checkout the dev host has at the same path' >&2; exit 1; }; exec /bin/sh /ops/dev-entrypoint.sh"]
     volumes:
-      - ./ops/grafana/dev-entrypoint.sh:/ops/dev-entrypoint.sh:ro
+      - type: bind
+        source: ./ops/grafana/dev-entrypoint.sh
+        target: /ops/dev-entrypoint.sh
+        read_only: true
+        bind:
+          create_host_path: false
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/shared-local:/var/lib/grafana/dashboards:ro
       - kasa_grafana_data:/var/lib/grafana
@@ -191,7 +201,12 @@ services:
     volumes:
       - kasa_local_influxdb_data:/var/lib/influxdb2
       - kasa_local_influxdb_config:/etc/influxdb2
-      - ./ops/influxdb/init-dbrp.sh:/docker-entrypoint-initdb.d/init-dbrp.sh:ro
+      - type: bind
+        source: ./ops/influxdb/init-dbrp.sh
+        target: /docker-entrypoint-initdb.d/init-dbrp.sh
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "${INFLUX_BIND:-127.0.0.1}:${INFLUX_PORT:-8086}:8086"
 
@@ -414,7 +429,12 @@ services:
       DOCKER_INFLUXDB_INIT_BUCKET: kasa
       DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: kasa-e2e-token
     volumes:
-      - ./ops/influxdb/init-dbrp.sh:/docker-entrypoint-initdb.d/init-dbrp.sh:ro
+      - type: bind
+        source: ./ops/influxdb/init-dbrp.sh
+        target: /docker-entrypoint-initdb.d/init-dbrp.sh
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
       - /var/lib/influxdb2
       - /etc/influxdb2

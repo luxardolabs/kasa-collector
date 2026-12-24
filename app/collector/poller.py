@@ -585,7 +585,7 @@ class Poller:
                 # CancelledError is a BaseException — it bypasses this and stops the task.
                 self.logger.exception(
                     "Unexpected error during emeter fetch: %s",
-                    "; ".join(str(err) for err in eg.exceptions),
+                    "; ".join(type(err).__name__ for err in eg.exceptions),
                 )
 
             end_time = datetime.now(UTC)
@@ -695,7 +695,7 @@ class Poller:
                 # CancelledError is a BaseException — it bypasses this and stops the task.
                 self.logger.exception(
                     "Unexpected error during sysinfo fetch: %s",
-                    "; ".join(str(err) for err in eg.exceptions),
+                    "; ".join(type(err).__name__ for err in eg.exceptions),
                 )
 
             end_time = datetime.now(UTC)

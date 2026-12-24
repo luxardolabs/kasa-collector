@@ -387,7 +387,7 @@ class DeviceManager:
             except* Exception as eg:
                 self.logger.exception(
                     "Error(s) during device authentication: %s",
-                    "; ".join(str(exc) for exc in eg.exceptions),
+                    "; ".join(type(exc).__name__ for exc in eg.exceptions),
                 )
 
         # Track the time taken for discovery and authentication

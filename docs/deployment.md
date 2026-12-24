@@ -86,8 +86,8 @@ Run it locally against `.env.prod` with the Makefile:
 
 ```bash
 make prod-up      # docker compose pull && up -d  (compose.yml, .env.prod)
-make prod-logs
-make prod-ps
+make logs
+make ps
 make prod-down
 ```
 
@@ -150,24 +150,25 @@ docker run -d \
 The collector must run on a host with LAN access to the Kasa devices. The Makefile can deploy to a remote node over SSH. There is **no default node** — set `PROD_NODE` on every remote target.
 
 ```bash
-# One-time: create $(PROD_DIR)/output on the node, owned by uid 1000.
-# Set OUTPUT_DIR=/opt/kasa-collector/output in .env.prod so the collector mounts it.
-make prod-init   PROD_NODE=collector01.example.com
-
-# Push compose.yml + .env.prod to the node (the repo is the source of truth)
+# Send compose.yml and .env.prod to the node, checksummed; restarts nothing
 make prod-sync   PROD_NODE=collector01.example.com
 
-# Pull the TAG pinned in .env.prod + recreate the collector on the node (run `make release` first)
+# Deploy the released VERSION: pin TAG, send the config, pull, recreate, prove the container
 make prod-deploy PROD_NODE=collector01.example.com
 
 # Operate
-make prod-status       PROD_NODE=collector01.example.com   # container status
-make prod-logs-remote  PROD_NODE=collector01.example.com   # tail + follow logs
-make prod-health       PROD_NODE=collector01.example.com   # run the in-container health check
-make prod-rollback     PROD_NODE=collector01.example.com REGISTRY=ghcr.io   # cached tags of <REGISTRY>/luxardolabs/kasa-collector
+make prod-ps     PROD_NODE=collector01.example.com   # container status
+make prod-logs   PROD_NODE=collector01.example.com   # tail + follow logs
+make prod-health PROD_NODE=collector01.example.com   # fails unless the collector is running, healthy and stays up
 ```
 
-`PROD_USER` (default `root`) and `PROD_DIR` (default `/opt/kasa-collector`) can be overridden on the command line. `prod-rollback` reads the Makefile's `REGISTRY` (from `Makefile.local` or the command line), not the one in `.env.prod`, so pass the registry your node pulls from. A typical first deploy is `prod-init` → `prod-sync` → `prod-deploy`; subsequent releases are just `prod-deploy` (or `prod-sync` first if the config changed).
+The node keeps the env file as `.env`, so the `.env.prod` you deploy from must set `ENV_FILE=.env`, and its `REGISTRY` must be `ghcr.io`. (`make prod-up` on this machine reads `.env.prod` itself and needs `ENV_FILE=.env.prod`: keep a separate env file for the node, named by `PROD_ENV_FILE`, if you use both.)
+
+`make prod-deploy` works from a clean checkout of the release it deploys (`git checkout v<VERSION>`): it refuses an image built from another commit, and runs `make check` first unless the checkout is that release's tag. The collector serves no HTTP, so the deploy is proven by the container: it must run the released image, pass its own health check after the recreate, and stay up.
+
+To roll back, deploy the older release from its own tag: `git checkout v<older> && make prod-deploy VERSION=<older> PROD_NODE=…`. A failed deploy prints the way back.
+
+`PROD_USER` (default `root`) and `PROD_DIR` (default `/opt/kasa-collector`) can be overridden on the command line or in `Makefile.local`. If `OUTPUT_DIR` names a directory under `PROD_DIR`, the deploy creates it on the node owned by uid 1000, which needs `PROD_USER` to be root there.
 
 ## Release flow
 

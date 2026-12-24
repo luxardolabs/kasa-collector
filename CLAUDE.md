@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-<!-- luxarch:claude-pointer asset v18 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
+<!-- luxarch:claude-pointer asset v19 - DO NOT edit this marker line; it is how repo.claude_pointer_present knows your copy is current. Re-emit with `luxarch --emit claude-pointer`. -->
 
 ## How to work here (fleet conduct — read the standard, not just this block)
 
@@ -22,7 +22,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Do it** — aligning code to a ratified standard or a guard red; anything you have evidence for that is reversible in one commit. The standard already decided; say what you did.
 - **Work what you find.** A finding you can fix is fixed in that change, with its test; the only other routes are `/escalate` for another repo's guard or emitted asset and, when it is the owner's call, its own issue filed at once `on_hold` with `waiting_on: "owner: <the question?>"`; never filed `todo` for later, `dropped`, a stated limit, a self-parked `on_hold` or left in chat (the conduct standard, "Work what you find; never defer it").
 
-**Your mandate is one objective unless the owner delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
+**Your mandate is one objective unless the owner, or this repo's orchestrator session for them, delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
 
 **Under a queue mandate, work the guard reds in `luxarch --plan` order. Never ask which family or sweep is next.** The order is decided. An escalation covers ONE site: its family keeps going.
 
@@ -84,7 +84,9 @@ make release
 # Copy the released :VERSION to GHCR (ghcr.io/luxardolabs/kasa-collector) by digest, rescanned
 make release-public
 
-# Remote prod deploy (set the collector host explicitly — no fleet default)
+# Remote prod deploy (luxarch's prod-deploy block; set the collector host explicitly — no fleet
+# default). Run from the release's tag, with ENV_FILE=.env in the env file sent (the node keeps it as
+# `.env`). The collector serves no HTTP, so its container proves the deploy (PROD_CONTAINERS).
 make prod-deploy PROD_NODE=<host>
 ```
 
@@ -175,7 +177,7 @@ All configuration is done through environment variables. Key settings include:
 - Data is stored both in InfluxDB and optionally as `.jsonl` files in `/app/output` (bind-mounted)
 - Docker health check included for container orchestration (no web server required)
 - At startup the collector waits up to 60 s for InfluxDB (`CONNECT_WINDOW_SECONDS` in `app/storage/influxdb.py`, retries capped by `KASA_COLLECTOR_MAX_RETRY_DELAY`), then exits with the connection banner
-- Tests: pytest suite under `tests/`; `make test` (luxarch's test block) runs it in the Dockerfile's `test` stage — the `production` stage plus the dev group, rebuilt from source every run, never `FROM :dev` — with the source mounted read-only, against a real throwaway InfluxDB (`kasa_test_influxdb`, compose profile `test`) started in its own per-run compose project and torn down pass or fail. Branch coverage is ratcheted against `[test].coverage_min` in `.luxlint.toml`
+- Tests: pytest suite under `tests/`; `make test` (luxarch's test block) runs it in the Dockerfile's `test` stage — the `production` stage plus the dev group, rebuilt from source every run, never `FROM :dev` — with the source mounted read-only, against a real throwaway InfluxDB (`kasa_test_influxdb`, compose profile `test`) started in its own per-run compose project and torn down pass or fail. The suite runs on pytest-xdist workers, each with its own InfluxDB bucket (`tests/conftest.py`). Branch coverage is ratcheted against `[test].coverage_min` in `.luxlint.toml`
 - Multi-platform builds support amd64 and arm64 architectures (`make release`), on the ONE shared fleet buildx builder (`luxardo-builder`, GC-capped) — never a per-project builder, which holds an un-deduplicated cache plus an idle buildkit daemon
 - Build backend is **hatchling**, versioned dynamically from `VERSION`; Poetry stays the dependency manager in non-package mode (`poetry install --no-root` in both the builder and test stages of `Dockerfile`, so the backend is never exercised at image-build time; `harness/Dockerfile` installs nothing)
 - Grafana dashboards are pre-configured in the `/grafana` directory
@@ -195,7 +197,7 @@ The fleet standard is one compose file per repo: the STACK is a compose **profil
 | `e2e`       | throwaway InfluxDB + 9 fakes + `kasa-collector-e2e` | `make test-e2e`         |
 | `test`      | `kasa_test_influxdb` (tmpfs, no ports)              | `make test`             |
 
-Each env file names its stack in `COMPOSE_PROFILES`: `.env.dev` → `collector,bundled`, `.env.demo` → `demo`. `make up` / `prod-*` name `--profile collector` themselves and `make local-up` names `collector` + `local`, because a `.env.prod` or `.env.local` copied from `.env.example` carries the dev stack's `collector,bundled`. Only the local pair publishes ports (`GRAFANA_PORT`/`INFLUX_PORT`).
+Each env file names its stack in `COMPOSE_PROFILES`: `.env.dev` → `collector,bundled`, `.env.demo` → `demo`. `make up` / `make prod-up` / `make prod-deploy` name the `collector` profile themselves and `make local-up` names `collector` + `local`, because a `.env.prod` or `.env.local` copied from `.env.example` carries the dev stack's `collector,bundled`. Only the local pair publishes ports (`GRAFANA_PORT`/`INFLUX_PORT`).
 
 **The dev stack runs on the dev host** (`DEV_HOST := devhost`; `[dev_host] front = "none"` in `.luxarch.toml`, since the collector serves no HTTP and its deploy is proven by the container's health; FLEET-BUILD-DEPLOY-STANDARD, "The dev host"), which mounts this checkout at the same path and sits on the plugs' LAN. It publishes no host port: `kasa_grafana`, an ops UI rather than the stack's front, joins `dev-edge` at its pinned address 172.30.0.15 (the edge routes by address, never alias) and the edge serves it by its dev name, dev-kasa-collector on the fleet domain; it refuses an empty, `admin` or placeholder `GRAFANA_PASSWORD` and sets the env file's password on every start (`ops/grafana/dev-entrypoint.sh`). The host-networked collector cannot resolve service names, so `kasa_influxdb` has a fixed address (`KASA_DEV_INFLUX_ADDR`, default 10.210.250.10) on the `kasa_dev` network, pinned to `KASA_DEV_SUBNET` (default 10.210.250.0/24, the top of the dev host's Docker pool).
 

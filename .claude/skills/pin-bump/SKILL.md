@@ -3,7 +3,7 @@ name: pin-bump
 description: Move this repo to the latest fleet guards (luxarch, luxlint, luxaudit) the fleet way — bump the pins, read what changed, re-emit every asset whose version moved, fix every new red in the bump's own change (escalating a guard that is wrong), review every open guard escalation this repo filed against the new version, and regenerate and commit the status files. Use whenever guard-version-check says a pin is behind.
 ---
 
-<!-- luxarch:pin-bump-skill asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit pin-bump-skill`. -->
+<!-- luxarch:pin-bump-skill asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit pin-bump-skill`. -->
 
 # Pin bump
 
@@ -52,7 +52,7 @@ It replaces the asset in `<file>` (a whole file, or the block inside your Makefi
 
 ## 4. Run the gate, and fix every new red in the bump's own change
 
-`make land-gate`. A new rule that fires is the point of the bump: another repo was held to a stricter bar and this one now is too.
+Commit, then run the gate in the worktree: `ready` and `land` refuse a branch with no recorded gate on its code, and one that moves a pin without this skill run for it. `make land-gate`. A new rule that fires is the point of the bump: another repo was held to a stricter bar and this one now is too.
 
 - **Every new red the bump lights is fixed in the pin bump's own change**, in this worktree, before it lands. Aligning to a ratified standard is do-it class: never ask, and never a new issue for the repo-side work, nor a plan to do it "after this lands" (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it"). **You touched it, you own it** applies to every file you edit (conduct standard #11), and `luxlint --playbook mypy-sweep` comes first for mypy.
 - **A fix with a step that is not this repo's still lands its repo-side part now.** When the remedy also needs an infra or owner step (an edge map line, a secret, a DNS change), do every repo-side step in this change. Only the part that genuinely needs the owner or infra waits, and it goes to the owner. A dev edge change is the standard's infra request (`luxarch --doc FLEET-BUILD-DEPLOY-STANDARD`, "Infra's part is a request"): its own issue, `infra-request`, parked on `waiting_on: "owner: infra, <the change?>"`. Any other owner step is one question on the bump's issue, which names the step and what it unblocks, parked `on_hold` with `waiting_on: "owner: <the question?>"`. Every such `waiting_on` starts with `owner:`: infra is reached through the owner.

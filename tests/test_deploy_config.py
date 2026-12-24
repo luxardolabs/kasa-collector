@@ -196,6 +196,22 @@ def test_the_collector_only_targets_start_the_collector_whatever_the_env_file_sa
         ), wrapper
 
 
+def test_the_remote_deploy_runs_the_public_collector_alone_and_proves_its_container() -> (
+    None
+):
+    """The collector serves no HTTP, so a deploy is proven by the collector's container. The
+    node runs the published image and the `collector` profile, whatever the env file says, and
+    a data directory the deploy creates there belongs to the uid the image runs as."""
+    for setting in (
+        "PROD_IMAGE := $(PUBLIC_REGISTRY)/$(IMAGE_NAME)",
+        "PROD_PROFILES := collector",
+        "PROD_CONTAINERS := kasa-collector",
+        "PROD_DATA_OWNER := 1000:1000",
+    ):
+        assert re.search(rf"^{re.escape(setting)}$", MAKEFILE, re.M), setting
+    assert "container_name: kasa-collector" in _service("kasa-collector")
+
+
 def test_a_clone_can_still_run_its_real_devices_with_a_bundled_stack_here() -> None:
     """The dev stack runs on the fleet's dev host; anyone else running the collector from a
     clone keeps a stack on their own machine: the collector plus the published local pair,
@@ -224,7 +240,14 @@ def test_the_dev_grafana_starts_through_the_password_guard() -> None:
     # bind source. Grafana must then fail loudly instead of restarting in silence.
     assert 'entrypoint: ["/bin/sh", "-c", "test -f /ops/dev-entrypoint.sh' in service
     assert "exit 1; }; exec /bin/sh /ops/dev-entrypoint.sh" in service
-    assert "- ./ops/grafana/dev-entrypoint.sh:/ops/dev-entrypoint.sh:ro" in service
+    assert (
+        "      - type: bind\n"
+        "        source: ./ops/grafana/dev-entrypoint.sh\n"
+        "        target: /ops/dev-entrypoint.sh\n"
+        "        read_only: true\n"
+        "        bind:\n"
+        "          create_host_path: false\n"
+    ) in service
 
 
 def _guard(tmp_path: Path, password: str, cli_exit: int = 0):
