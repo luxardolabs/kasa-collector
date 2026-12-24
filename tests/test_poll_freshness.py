@@ -29,6 +29,7 @@ class Bench:
 
     def __init__(self, fake, monkeypatch):
         self.fake = fake
+        self.host = "127.0.0.1"
         self.servers = []
         real = fake.KlapServer
 
@@ -62,7 +63,7 @@ class Bench:
         if sysinfo:
             fetch = self.poller.fetch_and_store_sysinfo
         await self.poller._fetch_counted(
-            fetch, "127.0.0.1", device, outcome, "fetch", interval
+            fetch, self.host, device, outcome, "fetch", interval
         )
         return outcome
 
@@ -133,22 +134,23 @@ async def test_a_brief_impersonator_does_not_lock_the_real_strip_out(
 
 @pytest.mark.parametrize("restart", [True, False], ids=["control-restart", "running"])
 async def test_a_listed_strip_that_takes_the_account_password_is_collected_again(
-    bench, monkeypatch, tmp_path, restart
+    bench, monkeypatch, tmp_path, restart, worker_host
 ):
     from app.collector.device_manager import DeviceManager
     from app.core.config import Config
 
-    monkeypatch.setattr(Config, "KASA_COLLECTOR_DEVICE_HOSTS", "127.0.0.1")
+    monkeypatch.setattr(Config, "KASA_COLLECTOR_DEVICE_HOSTS", worker_host)
     monkeypatch.setattr(Config, "KASA_COLLECTOR_TPLINK_USERNAME", USERNAME)
     monkeypatch.setattr(Config, "KASA_COLLECTOR_TPLINK_PASSWORD", PASSWORD)
     monkeypatch.setattr(Config, "KASA_COLLECTOR_OUTPUT_DIR", str(tmp_path))
-    serving = asyncio.create_task(bench.fake.serve())
+    bench.host = worker_host
+    serving = asyncio.create_task(bench.fake.serve(host=worker_host))
     manager = DeviceManager(logging.getLogger("test"))
     try:
         await asyncio.sleep(0.2)
         bench.login(USERNAME, KASA_DEFAULT.password)  # set up, account not synced yet
         await manager.reconcile_manual_devices()
-        first = manager.emeter_devices["127.0.0.1"]
+        first = manager.emeter_devices[worker_host]
         assert (await bench.poll(first))["ok"] == 1
 
         bench.login(USERNAME, PASSWORD)  # the device takes the account's password
@@ -158,7 +160,7 @@ async def test_a_listed_strip_that_takes_the_account_password_is_collected_again
         oks = []
         for _ in range(3):  # three discovery passes, a poll after each
             await manager.reconcile_manual_devices()
-            oks.append((await bench.poll(manager.emeter_devices["127.0.0.1"]))["ok"])
+            oks.append((await bench.poll(manager.emeter_devices[worker_host]))["ok"])
         assert oks == [1, 1, 1]
     finally:
         await manager.close()

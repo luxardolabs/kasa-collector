@@ -550,7 +550,7 @@ class TestFetchCounted:
         poller.logger = logging.getLogger("test")
         poller.on_reachable = None
         outcome = {"ok": 0, "failed": 0, "write_failed": 0}
-        interval = 0.5
+        interval = 2  # the deadline is 0.8 of it: the rest is slack for a busy machine
 
         async def healthy(ip, device):
             return True

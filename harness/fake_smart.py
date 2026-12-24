@@ -540,21 +540,23 @@ async def start_http(host: str, port: int) -> asyncio.Server:
     return await asyncio.start_server(lambda r, w: _http(klap, r, w), host, port)
 
 
-async def serve(http_port: int = HTTP_PORT, discovery_port: int = 20002) -> None:
+async def serve(
+    http_port: int = HTTP_PORT, discovery_port: int = 20002, host: str = "0.0.0.0"
+) -> None:
     loop = asyncio.get_running_loop()
     discovery, _ = await loop.create_datagram_endpoint(
-        _Discovery, local_addr=("0.0.0.0", discovery_port), allow_broadcast=True
+        _Discovery, local_addr=(host, discovery_port), allow_broadcast=True
     )
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(keep_alive())
-            tasks.create_task(_serve_http(http_port))
+            tasks.create_task(_serve_http(host, http_port))
     finally:
         discovery.close()
 
 
-async def _serve_http(http_port: int) -> None:
-    http = await start_http("0.0.0.0", http_port)
+async def _serve_http(host: str, http_port: int) -> None:
+    http = await start_http(host, http_port)
     async with http:
         await http.serve_forever()
 

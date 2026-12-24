@@ -128,7 +128,7 @@ async def test_the_fake_refuses_a_wrong_login(fake):
         server.close()
 
 
-async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch):
+async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch, worker_host):
     # The firmware-1.1.2 HS300: IOT.SMARTPLUGSWITCH over KLAP v2. python-kasa's
     # discovery builds an IotPlug for it; the collector's re-class must hand back an
     # IotStrip with every outlet, or its outlets are never collected.
@@ -152,11 +152,11 @@ async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch):
     fake = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fake)
 
-    server = asyncio.create_task(fake.serve())
+    server = asyncio.create_task(fake.serve(host=worker_host))
     try:
         await asyncio.sleep(0.2)
         found = await Discover.discover_single(
-            "127.0.0.1", credentials=Credentials(USERNAME, PASSWORD), timeout=5
+            worker_host, credentials=Credentials(USERNAME, PASSWORD), timeout=5
         )
         assert type(found).__name__ == "IotPlug"  # the discovery path's class
 
@@ -169,7 +169,7 @@ async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch):
         # The credentialed connection the device manager falls back to, which is how a
         # discovered KLAP strip is actually reached: discovery enumerates without the
         # account, so the probe of the discovered object cannot log in.
-        connected = await KasaAPI.get_device("127.0.0.1", USERNAME, PASSWORD)
+        connected = await KasaAPI.get_device(worker_host, USERNAME, PASSWORD)
         assert type(connected).__name__ == "IotStrip"
         assert len(connected.children) == 6
 
@@ -200,7 +200,7 @@ async def test_an_hs300_behind_klap_is_collected_as_a_strip(monkeypatch):
         poller.logger = logging.getLogger("test")
         poller.storage = emeter_storage(store)
         for cycle in (1, 2):
-            assert await poller.fetch_and_store_emeter_data("127.0.0.1", connected)
+            assert await poller.fetch_and_store_emeter_data(worker_host, connected)
             assert len(reads) == 6 * cycle and len(set(reads)) == 6
             assert len(written) == 7 * cycle  # the strip's total and its six outlets
         await connected.disconnect()

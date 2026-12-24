@@ -33,8 +33,11 @@ RUN /usr/local/bin/python -m pip install --no-cache-dir "poetry==$POETRY_VERSION
 
 WORKDIR /app
 COPY pyproject.toml poetry.lock* ./
+# Poetry's installer sets the process umask to 0 for a moment while its other threads write
+# files, so a file can land writable by everyone: the modes are set after the install.
 RUN /usr/local/bin/poetry install --no-root --only main \
-    && /opt/venv/bin/python -m pip uninstall -y pip
+    && /opt/venv/bin/python -m pip uninstall -y pip \
+    && chmod -R a+rX,go-w /opt/venv
 
 # ---- Stage 2: production — lean runtime image --------------------------------
 FROM python:3.14-slim AS production

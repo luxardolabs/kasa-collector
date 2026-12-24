@@ -44,6 +44,16 @@ def test_nothing_is_copied_owned_by_the_runtime_user() -> None:
     assert not chowned, chowned
 
 
+def test_the_venvs_modes_are_set_after_poetry_installs_it() -> None:
+    """Poetry installs on several threads and sets the umask to 0 for a moment, so a package
+    file can land writable by everyone, and the runtime user could rewrite code it runs."""
+    text = DOCKERFILE.read_text().replace("\\\n", " ")
+    install = next(ln for ln in text.splitlines() if "poetry install" in ln)
+    assert re.search(
+        r"poetry install .*&& chmod -R a\+rX,go-w /opt/venv\s*$", install
+    ), install
+
+
 def test_app_code_modes_are_set_readable_and_not_writable() -> None:
     stage = _production_stage()
     copy_at = next(

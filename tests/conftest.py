@@ -29,6 +29,13 @@ if _WORKER:
     os.environ["KASA_COLLECTOR_INFLUXDB_BUCKET"] += f"_{_WORKER}"
 
 
+@pytest.fixture(scope="session")
+def worker_host() -> str:
+    """A loopback address of this worker's own, for a fake device on fixed ports: the workers
+    share one network namespace, where discovery always asks UDP 20002."""
+    return f"127.0.1.{int(_WORKER.removeprefix('gw')) + 1 if _WORKER else 1}"
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _worker_bucket() -> None:
     """Create this worker's bucket; a run in one process uses the one the server starts with."""

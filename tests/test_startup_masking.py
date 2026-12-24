@@ -585,10 +585,10 @@ def test_a_field_sharing_its_children_is_walked_in_bounded_time(log_with):
         shared = [shared] * 3  # 3**20 paths, 21 distinct objects
 
     buffer = log_with()
-    started = time.monotonic()
+    started = time.thread_time()
     logging.getLogger("KasaCollector").warning("deep", extra={"tree": shared})
 
-    assert time.monotonic() - started < 5
+    assert time.thread_time() - started < 5
     assert "deep" in buffer.getvalue()
 
 
@@ -601,10 +601,10 @@ def test_many_keys_that_scrub_alike_are_named_in_linear_time(log_with):
 
     payload = {Same(): i for i in range(20_000)}
     buffer = log_with()
-    started = time.monotonic()
+    started = time.thread_time()
     logging.getLogger("KasaCollector").warning("keys", extra={"payload": payload})
 
-    assert time.monotonic() - started < 1
+    assert time.thread_time() - started < 1
     assert "keys" in buffer.getvalue()
 
 
