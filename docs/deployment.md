@@ -175,6 +175,8 @@ sed -i 's/^TAG=.*/TAG=2026.12.1/' .env
 docker compose --profile collector pull && docker compose --profile collector up -d --wait
 ```
 
+Set the same `TAG` in the env file you deploy from, or the next `make prod-sync` puts the newer one back.
+
 A failed deploy prints the way back.
 
 `PROD_USER` (default `root`) and `PROD_DIR` (default `/opt/kasa-collector`) can be overridden on the command line or in `Makefile.local`. If `OUTPUT_DIR` names a directory under `PROD_DIR`, the deploy creates it on the node owned by uid 1000, which needs `PROD_USER` to be root there.

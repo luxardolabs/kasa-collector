@@ -270,18 +270,27 @@ def test_the_demo_collector_writes_to_the_demos_influxdb() -> None:
 
 def test_the_dev_grafana_starts_through_the_password_guard() -> None:
     service = _service("kasa_grafana")
-    # sh exits 0, silently, when its script is a directory: the shape docker gives a missing
-    # bind source. Grafana must then fail loudly instead of restarting in silence.
+    # sh exits 0, silently, when its script is a directory. Grafana must then fail loudly
+    # instead of restarting in silence.
     assert 'entrypoint: ["/bin/sh", "-c", "test -f /ops/dev-entrypoint.sh' in service
     assert "exit 1; }; exec /bin/sh /ops/dev-entrypoint.sh" in service
-    assert (
-        "      - type: bind\n"
-        "        source: ./ops/grafana/dev-entrypoint.sh\n"
-        "        target: /ops/dev-entrypoint.sh\n"
-        "        read_only: true\n"
-        "        bind:\n"
-        "          create_host_path: false\n"
-    ) in service
+    assert "        target: /ops/dev-entrypoint.sh\n" in service
+
+
+def test_a_mounted_script_that_is_missing_stops_the_start() -> None:
+    """Docker makes an empty directory for a missing bind source, and the service starts on
+    it: InfluxDB with no DBRP mapping and no Grafana user, Grafana with no password guard."""
+    mounts = re.findall(
+        r"^      - .*\./ops/.*$|^        source: \./ops/.*$", COMPOSE, re.M
+    )
+    assert len(mounts) == 4, mounts
+    refusing = re.findall(
+        r"^      - type: bind\n        source: \./ops/\S+\n        target: \S+\n"
+        r"        read_only: true\n        bind:\n          create_host_path: false$",
+        COMPOSE,
+        re.M,
+    )
+    assert len(refusing) == len(mounts)
 
 
 def _guard(tmp_path: Path, password: str, cli_exit: int = 0):

@@ -164,8 +164,8 @@ services:
     # Served by name on the dev host's edge, so it refuses a guessable admin password and
     # sets the one in the env file on every start (ops/grafana/dev-entrypoint.sh). The check
     # is in the container, not a required compose variable: compose interpolates every
-    # service, and the e2e and test stacks set no Grafana password. A missing bind source
-    # arrives as a directory, which sh would run as a silent exit 0.
+    # service, and the e2e and test stacks set no Grafana password. The start also refuses a
+    # directory in the script's place, which sh would run as a silent exit 0.
     entrypoint: ["/bin/sh", "-c", "test -f /ops/dev-entrypoint.sh || { echo 'REFUSING: /ops/dev-entrypoint.sh is not mounted: run the dev stack from a checkout the dev host has at the same path' >&2; exit 1; }; exec /bin/sh /ops/dev-entrypoint.sh"]
     volumes:
       - type: bind
