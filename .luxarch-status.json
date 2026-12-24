@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.389.0",
+  "guard_version": "0.390.0",
   "repo": "/repo",
   "targets": [
     {
@@ -48,14 +48,16 @@
         },
         {
           "rule": "collector.client_lifecycle",
-          "status": "INERT",
+          "status": "PASS",
           "since": "0.1.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": true,
-          "inert_reason": "1 library client(s) verified; app/collector/device_manager.py hold(s) no httpx/aiohttp/InfluxDB client, so its lifecycle cannot be judged by type (a vendor SDK object) \u2014 N/A, not checked, not a \u2713",
-          "unjudged": [],
+          "inert": false,
+          "inert_reason": "",
+          "unjudged": [
+            "app/collector/device_manager.py"
+          ],
           "fix": "",
           "example": ""
         },
@@ -165,11 +167,11 @@
         }
       ],
       "summary": {
-        "PASS": 9,
+        "PASS": 10,
         "FAIL": 0,
         "XFAIL": 0,
         "XPASS": 0,
-        "INERT": 3
+        "INERT": 2
       }
     }
   ],
@@ -1034,6 +1036,32 @@
         "example": ""
       },
       {
+        "rule": "repo.compose_file_mounts_fail_closed",
+        "status": "PASS",
+        "since": "0.390.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.front_upstream_pinned",
+        "status": "INERT",
+        "since": "0.390.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no compose service runs a proxy on a network other projects' containers join \u2014 nothing to check",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.compose_pg_healthcheck_tcp",
         "status": "INERT",
         "since": "0.358.0",
@@ -1125,6 +1153,19 @@
         "example": ""
       },
       {
+        "rule": "repo.test_suite_parallel",
+        "status": "PASS",
+        "since": "0.390.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.image_block_wired",
         "status": "PASS",
         "since": "0.280.0",
@@ -1139,15 +1180,15 @@
       },
       {
         "rule": "repo.prod_deploy_wired",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.378.0",
-        "violations": 8,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "Paste `luxarch --emit prod-deploy` below the image block and delete the hand-written prod-sync / prod-deploy (and prod-ps / prod-logs / prod-health) targets; set PROD_JUMP / PROD_NODE / PROD_DIR in the gitignored Makefile.local and PROD_URL above the asset. Where the asset cannot serve this repo, escalate to the luxarch maintainer and leave this red lit. See --doc FLEET-BUILD-DEPLOY-STANDARD, \"Prod deploy\".",
+        "fix": "",
         "example": ""
       },
       {
@@ -1321,20 +1362,20 @@
       }
     ],
     "summary": {
-      "PASS": 75,
-      "FAIL": 1,
+      "PASS": 78,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 12
+      "INERT": 13
     }
   },
   "summary": {
-    "PASS": 84,
-    "FAIL": 1,
+    "PASS": 88,
+    "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 15
   },
-  "commit": "cfbb43da44f0cbd3153811e9b69c2c9c26255383",
-  "generated_at": "2026-12-19T17:54:48Z"
+  "commit": "79610da638cdbb160d81311a5fda1906378b7937",
+  "generated_at": "2026-12-24T21:42:09Z"
 }
