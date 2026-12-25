@@ -114,8 +114,8 @@ class DeviceManager:
         # registered?" once the key is no longer the configured string.
         self.manual_addresses: dict[str, str] = {}
         # DEVICE_HOSTS name -> the address its unfinished add connects to. Discovery can
-        # reach the device there first, and it is listed all the same. Each add attempt
-        # starts by dropping it, so a name that stops resolving vouches for no address.
+        # reach the device there first, and it is listed all the same. A record lives until
+        # the next pass, so a name that stops resolving vouches for no address.
         self._adding_at: dict[str, str] = {}
         # Registry key -> monotonic timestamp of the last SUCCESSFUL poll. A poll that
         # returned data is direct evidence the device is present; a silent broadcast is
@@ -192,6 +192,7 @@ class DeviceManager:
         configured by name is resolved again first: one whose name now points elsewhere
         is dropped at its old address and re-added at the new one.
         """
+        self._settle_unfinished_adds()
         await self._release_moved_manual_hosts()
         missing = [
             entry
@@ -208,6 +209,18 @@ class DeviceManager:
                 ", ".join(missing),
             )
         await self._add_manual_devices(missing)
+
+    def _settle_unfinished_adds(self) -> None:
+        """Close the last pass's add records, before this pass resolves the names again.
+
+        Where the add failed and discovery then registered the device at that address, it
+        is the name's registration like any other: followed when the name moves, and not
+        connected a second time.
+        """
+        for entry, address in self._adding_at.items():
+            if entry not in self.manual_addresses and address in self.devices:
+                self.manual_addresses[entry] = address
+        self._adding_at.clear()
 
     async def _release_moved_manual_hosts(self) -> None:
         """Drop each name-configured host whose name no longer resolves to its address.
@@ -281,7 +294,6 @@ class DeviceManager:
             Resolved here, once, and handed to get_device as an address: a second lookup
             of a name with several records could connect to another one.
             """
-            self._adding_at.pop(entry, None)
             if _is_ipv4(entry):
                 return entry
             address = self._moved_to.pop(entry, None)

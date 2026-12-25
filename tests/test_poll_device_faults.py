@@ -20,6 +20,7 @@ from kasa import (
 )
 from kasa.credentials import DEFAULT_CREDENTIALS, get_default_credentials
 from kasa.deviceconfig import DeviceEncryptionType, DeviceFamily
+from kasa.exceptions import _ConnectionError
 from kasa.httpclient import HttpClient
 
 from app.collector.poller import Poller
@@ -401,3 +402,82 @@ async def test_a_refused_login_is_not_asked_again(make_bench):
     with pytest.raises(AuthenticationError):
         await with_klap_recovery(bench.device, refused)
     assert calls == [1]
+
+
+def _count_posts(monkeypatch, fail=None):
+    posts: list[str] = []
+    real = HttpClient.post
+
+    async def post(self, url, **kwargs):
+        posts.append(str(url).rsplit("/", 1)[-1])
+        if fail is not None:
+            raise fail()
+        return await real(self, url, **kwargs)
+
+    monkeypatch.setattr(HttpClient, "post", post)
+    return posts
+
+
+async def _posts_of_one_update_then_recovery(bench, posts):
+    """What one device.update() costs, and what the poll's wrapped one costs."""
+    from app.collector.kasa_compat import with_klap_recovery
+
+    with pytest.raises(KasaException):
+        await bench.device.update()
+    single = list(posts)
+    posts.clear()
+    with pytest.raises(KasaException):
+        await with_klap_recovery(bench.device, bench.device.update)
+    return single, list(posts)
+
+
+@pytest.mark.parametrize(("kind", "protocol"), [("plug", "iot"), ("strip", "smart")])
+async def test_a_refused_login_is_offered_once_per_poll(
+    make_bench, monkeypatch, kind, protocol
+):
+    bench = await make_bench(kind, protocol)
+    bench.login(USERNAME, "a-password-the-owner-changed")
+    posts = _count_posts(monkeypatch)
+    single, wrapped = await _posts_of_one_update_then_recovery(bench, posts)
+    # The first request of `single` may still ride the old session: compare handshakes.
+    assert wrapped.count("handshake1") <= single.count("handshake1")
+
+
+@pytest.mark.parametrize(("kind", "protocol"), [("plug", "iot"), ("strip", "smart")])
+async def test_a_dead_device_is_not_asked_again(
+    make_bench, monkeypatch, kind, protocol
+):
+    bench = await make_bench(kind, protocol)
+    posts = _count_posts(monkeypatch, fail=lambda: _ConnectionError("refused"))
+    single, wrapped = await _posts_of_one_update_then_recovery(bench, posts)
+    assert len(wrapped) <= len(single)
+
+
+async def test_both_polls_of_a_strip_recover_at_once(make_bench, monkeypatch):
+    bench = await make_bench("strip", "iot")
+    spoil_replies(monkeypatch, SPOILED["bad-signature"], times=2)
+    outcomes = await asyncio.gather(bench.poll(), bench.poll(sysinfo=True))
+    assert [o["ok"] for o in outcomes] == [1, 1]
+    assert len(bench.sysinfos) == 1
+    assert len(bench.written) == len({p.get("plug_id") for p in bench.written})
+
+
+async def test_the_second_call_is_cut_by_the_fetch_deadline(make_bench, monkeypatch):
+    bench = await make_bench()
+    real = HttpClient.post
+    seen = []
+
+    async def post(self, url, **kwargs):
+        status, body = await real(self, url, **kwargs)
+        if str(url).endswith("/request"):
+            seen.append(1)
+            if len(seen) == 1:
+                return status, body[:-5]
+            await asyncio.sleep(30)
+        return status, body
+
+    monkeypatch.setattr(HttpClient, "post", post)
+    outcome = await asyncio.wait_for(bench.poll(interval=1), 3)
+    assert outcome["failed"] == 1
+    assert bench.written == []
+    assert not bench.device.protocol._query_lock.locked()

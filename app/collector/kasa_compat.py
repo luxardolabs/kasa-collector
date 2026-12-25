@@ -5,8 +5,8 @@
 - The login matched python-kasa's fallback (the account e-mail with Kasa's public setup
   password), which REPLACES the configured login in that client: it then never offers the
   account's password again. The configured one is put back first.
-- The device answered with something that is not a KLAP message (a truncated body, a plain
-  html page, a bad signature). python-kasa drops the session and raises a bare
+- An IOT device answered with something that is not a KLAP message (a truncated body, a
+  plain html page, a bad signature). python-kasa drops the session and raises a bare
   ``KasaException`` without asking again, and the next call logs in afresh.
 
 ``reclass_strip_if_needed`` is TEMPORARY: delete it the moment upstream classifies IOT
@@ -56,17 +56,23 @@ def _replaced_login(device: Device) -> tuple[KlapTransport, bytes] | None:
 
 
 def _lost_its_session(device: Device, error: KasaException) -> bool:
-    """Whether a KLAP device's reply was unusable, so that python-kasa dropped the session.
+    """Whether an IOT device's KLAP reply was unusable, so python-kasa dropped the session.
 
     Such a reply raises ``KasaException`` itself. Its subclasses each say something else (a
-    refused login, a timeout, no connection, the device's own error) and are not asked again.
+    refused login, a timeout, no connection, the device's own error) and are not asked
+    again. A SMART device's update() raises the bare class for those too, as a missing
+    response, so there it tells nothing.
     """
     transport = getattr(getattr(device, "protocol", None), "_transport", None)
-    return type(error) is KasaException and isinstance(transport, KlapTransport)
+    return (
+        type(error) is KasaException
+        and isinstance(device, IotDevice)
+        and isinstance(transport, KlapTransport)
+    )
 
 
 async def with_klap_recovery[T](device: Device, call: Callable[[], Awaitable[T]]) -> T:
-    """``call()``, made once more if a replaced login or an unusable KLAP reply failed it.
+    """``call()``, made once more if a replaced login or an unusable reply failed it.
 
     On a replaced login any python-kasa error counts: a SMART device's update() reports a
     refused login as a missing response. The login is looked at before the call too: the

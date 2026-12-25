@@ -309,3 +309,77 @@ async def test_a_registered_names_old_address_is_not_listed_after_a_move(
     assert manager.manual_addresses == {}
     assert manager._is_listed("10.0.0.77")
     assert not manager._is_listed(STRANGER)
+
+
+@pytest.mark.parametrize("first_add_fails", [False, True])
+@pytest.mark.parametrize("trust", [False, True])
+async def test_a_moved_names_old_address_keeps_no_credentialed_client(
+    monkeypatch, tmp_path, first_add_fails, trust
+):
+    old, new = "10.0.0.50", "10.0.0.77"
+    dns = {"plug.lan": [old]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=trust)
+    found = {old: SmartDevice(host=old, alias="Kettle")}
+    _broadcast(monkeypatch, found)
+    calls: list = []
+    _get_device(monkeypatch, lambda _a: not first_add_fails or len(calls) > 1, calls)
+    await manager.discover_devices()
+    assert set(manager.devices) == {old}
+
+    dns["plug.lan"] = [new]
+    found.clear()
+    await manager.discover_devices()
+    assert set(manager.devices) == {new}
+    assert not manager._is_listed(old)
+    assert old not in manager.known_addresses
+
+
+@pytest.mark.parametrize("entries", [["plug.lan"], ["plug.lan", "plug.lan"]])
+async def test_a_duplicate_entry_leaves_no_stale_listed_address(
+    monkeypatch, tmp_path, entries
+):
+    import asyncio
+
+    from app.collector import device_manager as dm_mod
+
+    good, stranger = "10.0.0.77", "10.0.0.50"
+    manager = _manager(monkeypatch, tmp_path, {}, trust=False)
+    manager.device_hosts = entries
+    lookups: list = []
+
+    async def resolve(_host):
+        lookups.append(1)
+        if len(lookups) == 2:
+            await asyncio.sleep(0.05)
+            return [stranger, good]
+        return [good, stranger]
+
+    monkeypatch.setattr(dm_mod, "resolve_ipv4s", resolve)
+    calls: list = []
+    _get_device(monkeypatch, lambda a: a == good, calls)
+    for _ in range(3):
+        await manager.discover_devices()
+
+    async def only_good(_host):
+        return [good]
+
+    monkeypatch.setattr(dm_mod, "resolve_ipv4s", only_good)
+    for _ in range(3):
+        await manager.discover_devices()
+    assert manager._is_listed(good)
+    assert not manager._is_listed(stranger)
+
+
+async def test_a_listed_device_discovery_registered_is_not_connected_again(
+    monkeypatch, tmp_path
+):
+    manager = _manager(monkeypatch, tmp_path, {"plug.lan": ["10.0.0.77"]})
+    _broadcast(
+        monkeypatch, {"10.0.0.77": SmartDevice(host="10.0.0.77", alias="Kettle")}
+    )
+    calls: list = []
+    _get_device(monkeypatch, lambda _address: len(calls) > 1, calls)
+    for _ in range(3):
+        await manager.discover_devices()
+    assert len(calls) == 2, calls
+    assert manager.manual_addresses == {"plug.lan": "10.0.0.77"}
