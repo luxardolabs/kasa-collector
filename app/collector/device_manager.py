@@ -20,6 +20,7 @@ The module maintains three device registries:
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -37,6 +38,14 @@ from app.collector.utils import get_device_name, measures_energy
 from app.core.config import Config
 
 _RESOLVE_TIMEOUT = 5.0
+
+
+def _is_ipv4(entry: str) -> bool:
+    try:
+        ipaddress.IPv4Address(entry)
+    except ValueError:
+        return False
+    return True
 
 
 async def resolve_ipv4s(host: str) -> list[str]:
@@ -104,6 +113,10 @@ class DeviceManager:
         # is what still lets reconcile/prune reason about "is this configured host
         # registered?" once the key is no longer the configured string.
         self.manual_addresses: dict[str, str] = {}
+        # DEVICE_HOSTS name -> the address its unfinished add connects to. Discovery can
+        # reach the device there first, and it is listed all the same. Each add attempt
+        # starts by dropping it, so a name that stops resolving vouches for no address.
+        self._adding_at: dict[str, str] = {}
         # Registry key -> monotonic timestamp of the last SUCCESSFUL poll. A poll that
         # returned data is direct evidence the device is present; a silent broadcast is
         # only an inference that it is not. When the two disagree the evidence wins —
@@ -262,6 +275,24 @@ class DeviceManager:
         if not hosts:
             return
 
+        async def connect_address(entry: str) -> str:
+            """The one address this attempt connects to and vouches for.
+
+            Resolved here, once, and handed to get_device as an address: a second lookup
+            of a name with several records could connect to another one.
+            """
+            self._adding_at.pop(entry, None)
+            if _is_ipv4(entry):
+                return entry
+            address = self._moved_to.pop(entry, None)
+            if address is None:
+                addresses = await resolve_ipv4s(entry)
+                if not addresses:
+                    raise OSError(f"{entry} resolves to no IPv4 address")
+                address = addresses[0]
+            self._adding_at[entry] = address
+            return address
+
         async def add_manual_device(ip: str) -> None:
             """Add a single manual device by IP address.
 
@@ -269,17 +300,14 @@ class DeviceManager:
                 ip: IP address or hostname of the device to add.
             """
             try:
-                # A name this pass found moved connects at the address it decided on,
-                # not at whatever a second lookup returns.
                 device = await KasaAPI.get_device(
-                    self._moved_to.pop(ip, ip),
+                    await connect_address(ip),
                     self.tplink_username,
                     self.tplink_password,
                 )
-                # Key on the RESOLVED address, not the configured string. get_device()
-                # resolves the hostname up front and connects on that address, so
-                # device.host is the IPv4 on every path -- which makes the `ip` tag an
-                # actual IP for manual and discovered devices alike.
+                # Key on the RESOLVED address, not the configured string: device.host is
+                # the IPv4 on every path, which makes the `ip` tag an actual IP for
+                # manual and discovered devices alike.
                 key = str(getattr(device, "host", "") or ip)
                 previous = self.devices.get(key)
                 if previous is not None and previous is not device:
@@ -287,6 +315,7 @@ class DeviceManager:
                     await self._release(previous)
                 self.devices[key] = device
                 self.manual_addresses[ip] = key
+                self._adding_at.pop(ip, None)
                 # Check and store devices based on emeter capabilities
                 self._check_and_add_emeter_device(key, device)
                 device_name = get_device_name(device)
@@ -444,11 +473,18 @@ class DeviceManager:
     def _is_listed(self, ip: str) -> bool:
         """Whether the operator listed ``ip`` in KASA_COLLECTOR_DEVICE_HOSTS (or its address).
 
+        A listed name counts at the address it is registered at, and at the one its
+        latest add attempt resolved it to while that add has not succeeded.
+
         A device trusted only through KASA_COLLECTOR_TRUST_DISCOVERED_DEVICES is not listed,
         so it is never logged in to over AES, whose every login hands the device a
         credential it could reuse (``KasaAPI.get_device``'s ``refuse_aes_login``).
         """
-        return ip in self.device_hosts or ip in self.manual_addresses.values()
+        return (
+            ip in self.device_hosts
+            or ip in self.manual_addresses.values()
+            or ip in self._adding_at.values()
+        )
 
     def _warn_unlisted(self, ip: str) -> None:
         """Tell the operator once that ``ip`` was found but had its credentials withheld.

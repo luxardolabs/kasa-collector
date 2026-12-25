@@ -808,11 +808,15 @@ class TestManualHostsAreIntent:
                 raise ConnectionError("device rebooting")
             return SimpleNamespace(alias="Recovered", host=ip, has_emeter=False)
 
+        async def resolves(_name):
+            return ["198.51.100.100"]
+
         async def no_devices_found():
             return {}
 
         monkeypatch.setattr(dm_mod.KasaAPI, "get_device", fake_get_device)
         monkeypatch.setattr(dm_mod.KasaAPI, "discover_devices", no_devices_found)
+        monkeypatch.setattr(dm_mod, "resolve_ipv4s", resolves)
         dm = self._dm(monkeypatch, tmp_path)
         dm.device_hosts = ["kasa-backroom-fridge.example.com"]
 
@@ -825,7 +829,7 @@ class TestManualHostsAreIntent:
         # old code called initialize_manual_devices() only from connect(), so a later
         # discovery pass did nothing for a manual host that had failed at startup.
         await dm.discover_devices()
-        assert "kasa-backroom-fridge.example.com" in dm.devices  # recovered
+        assert "198.51.100.100" in dm.devices  # recovered
         assert len(attempts) > 1  # re-attempted, not abandoned after startup
 
     async def test_already_registered_manual_host_is_not_reconnected(
@@ -889,14 +893,18 @@ class TestManualHostKeyedByResolvedAddress:
         from app.collector import device_manager as dm_mod
 
         async def fake_get_device(entry, user, pw, **_):
-            # get_device resolves the name up front and connects on the address,
-            # so device.host is the resolved IPv4 on every path.
+            # get_device connects on the address it is given, so device.host is the
+            # resolved IPv4 on every path.
             return SimpleNamespace(
                 alias="Fridge", host="198.51.100.100", has_emeter=False
             )
 
         monkeypatch.setattr(dm_mod.KasaAPI, "get_device", fake_get_device)
-        dm = self._dm(monkeypatch, tmp_path)
+        dm = self._dm(
+            monkeypatch,
+            tmp_path,
+            dns={"kasa-backroom-fridge.example.com": "198.51.100.100"},
+        )
         dm.device_hosts = ["kasa-backroom-fridge.example.com"]
 
         await dm.reconcile_manual_devices()
@@ -920,12 +928,16 @@ class TestManualHostKeyedByResolvedAddress:
             )
 
         monkeypatch.setattr(dm_mod.KasaAPI, "get_device", fake_get_device)
-        dm = self._dm(monkeypatch, tmp_path)
+        dm = self._dm(
+            monkeypatch,
+            tmp_path,
+            dns={"kasa-backroom-fridge.example.com": "198.51.100.100"},
+        )
         dm.device_hosts = ["kasa-backroom-fridge.example.com"]
 
         await dm.reconcile_manual_devices()
         await dm.reconcile_manual_devices()
-        assert attempts == ["kasa-backroom-fridge.example.com"]  # attempted once
+        assert attempts == ["198.51.100.100"]  # attempted once
 
     async def test_a_name_still_resolving_to_its_address_is_kept(
         self, monkeypatch, tmp_path
@@ -947,7 +959,7 @@ class TestManualHostKeyedByResolvedAddress:
         await dm.reconcile_manual_devices()
         await dm.reconcile_manual_devices()
 
-        assert attempts == ["fridge.lan"]
+        assert attempts == ["198.51.100.100"]
         assert dm.manual_addresses == {"fridge.lan": "198.51.100.100"}
 
     async def test_a_manual_name_follows_a_dns_change(self, monkeypatch, tmp_path):

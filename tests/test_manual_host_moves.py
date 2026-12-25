@@ -114,7 +114,7 @@ async def test_a_moved_name_is_added_at_the_address_its_pass_decided_on(
     second_lookup = {"plug.lan": "10.0.0.99"}  # what a second lookup would say
     _connect_as(
         monkeypatch,
-        lambda e: second_lookup.get(e, e) if calls else dns[e][0],
+        lambda e: second_lookup.get(e, e),
         calls,
     )
     await manager.reconcile_manual_devices()
@@ -174,3 +174,138 @@ async def test_get_devices_own_lookup_is_bounded(monkeypatch):
 
     with pytest.raises(TimeoutError):
         await kasa_api.KasaAPI.get_device("plug.lan")
+
+
+STRANGER = "10.0.0.50"
+
+
+class SmartDevice(SimpleNamespace):
+    """A SMART responder: the class name is what the login path branches on."""
+
+    async def disconnect(self):
+        pass
+
+
+def _broadcast(monkeypatch, found):
+    """Discovery sees ``found``, and gets no state from any of it without a login."""
+    from app.collector import device_manager as dm_mod
+
+    async def discover():
+        return dict(found)
+
+    async def needs_login(device, user=None, pw=None):
+        return None
+
+    monkeypatch.setattr(dm_mod.KasaAPI, "discover_devices", discover)
+    monkeypatch.setattr(dm_mod.KasaAPI, "authenticate_discovered_device", needs_login)
+
+
+def _get_device(monkeypatch, answers, calls):
+    """``answers(address)`` says whether a device answers; each call is recorded."""
+    from app.collector import device_manager as dm_mod
+
+    async def get_device(address, user=None, pw=None, *, refuse_aes_login=False):
+        calls.append((address, pw, refuse_aes_login))
+        if not answers(address):
+            raise OSError(f"{address} unreachable")
+        return Plug(alias=f"dev@{address}", host=address, has_emeter=True, closed=False)
+
+    monkeypatch.setattr(dm_mod.KasaAPI, "get_device", get_device)
+
+
+@pytest.mark.parametrize("trust", [True, False])
+async def test_a_listed_name_whose_add_failed_is_listed_to_discovery(
+    monkeypatch, tmp_path, trust
+):
+    manager = _manager(monkeypatch, tmp_path, {"plug.lan": ["10.0.0.77"]}, trust=trust)
+    _broadcast(
+        monkeypatch, {"10.0.0.77": SmartDevice(host="10.0.0.77", alias="Kettle")}
+    )
+    calls: list = []
+    _get_device(monkeypatch, lambda _address: len(calls) > 1, calls)
+
+    await manager.discover_devices()
+
+    assert calls[1:] == [("10.0.0.77", PASSWORD, False)], calls
+    assert set(manager.devices) == {"10.0.0.77"}
+    assert manager._unlisted_warned == set()
+
+
+async def test_a_name_that_stops_resolving_after_a_failed_add_lists_nothing(
+    monkeypatch, tmp_path
+):
+    # The plug is off, its name lapses, and a stranger is handed its address.
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    found: dict = {}
+    _broadcast(monkeypatch, found)
+    calls: list = []
+    _get_device(monkeypatch, lambda _address: bool(found), calls)
+    await manager.discover_devices()
+    assert manager.devices == {}
+
+    del dns["plug.lan"]
+    found[STRANGER] = SmartDevice(host=STRANGER, alias="stranger")
+    calls.clear()
+    await manager.discover_devices()
+
+    assert not manager._is_listed(STRANGER)
+    assert [c for c in calls if c[1] == PASSWORD] == []
+
+
+@pytest.mark.parametrize("records", [[], ["10.0.0.77"]])
+async def test_a_failed_adds_address_the_name_drops_is_not_listed(
+    monkeypatch, tmp_path, records
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    calls: list = []
+    _get_device(monkeypatch, lambda _address: False, calls)
+    await manager.discover_devices()
+    assert manager._is_listed(STRANGER)
+
+    dns["plug.lan"] = records
+    await manager.discover_devices()
+
+    assert not manager._is_listed(STRANGER)
+    assert manager._is_listed("10.0.0.77") is bool(records)
+
+
+async def test_a_name_with_two_records_lists_only_the_address_it_connects_to(
+    monkeypatch, tmp_path
+):
+    lookups = []
+
+    def rotating():
+        lookups.append(1)
+        return [STRANGER, "10.0.0.77"][:: 1 if len(lookups) % 2 else -1]
+
+    dns = {"plug.lan": rotating}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    calls: list = []
+    _get_device(monkeypatch, lambda _address: True, calls)
+    await manager.reconcile_manual_devices()
+
+    connected = calls[0][0]
+    assert manager.manual_addresses == {"plug.lan": connected}
+    other = ({STRANGER, "10.0.0.77"} - {connected}).pop()
+    assert manager._is_listed(connected)
+    assert not manager._is_listed(other)
+
+
+async def test_a_registered_names_old_address_is_not_listed_after_a_move(
+    monkeypatch, tmp_path
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    calls: list = []
+    _get_device(monkeypatch, lambda address: address == STRANGER, calls)
+    await manager.reconcile_manual_devices()
+    assert set(manager.devices) == {STRANGER}
+
+    dns["plug.lan"] = ["10.0.0.77"]  # and the device is not up there yet
+    await manager.reconcile_manual_devices()
+
+    assert manager.manual_addresses == {}
+    assert manager._is_listed("10.0.0.77")
+    assert not manager._is_listed(STRANGER)
