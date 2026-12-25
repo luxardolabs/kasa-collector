@@ -304,7 +304,7 @@ async def test_both_polls_survive_a_replaced_login_at_once(make_bench, kind, pro
 async def test_a_client_with_no_login_offers_none_after_a_refusal(
     make_bench, credentials
 ):
-    from app.collector.kasa_compat import with_configured_login
+    from app.collector.kasa_compat import with_klap_recovery
 
     bench = await make_bench()
     config = DeviceConfig(
@@ -318,7 +318,7 @@ async def test_a_client_with_no_login_offers_none_after_a_refusal(
         before = device.protocol._transport._local_auth_hash
         bench.login(USERNAME, PASSWORD)
         with pytest.raises(KasaException):
-            await with_configured_login(device, device.update)
+            await with_klap_recovery(device, device.update)
         assert device.protocol._transport._local_auth_hash == before
     finally:
         await device.disconnect()
@@ -339,3 +339,65 @@ async def test_a_strip_costs_one_request_and_one_per_outlet(make_bench):
     bench.bend(lambda request, _reply: requests.append(request))
     assert (await bench.poll())["ok"] == 1
     assert [set(r) for r in requests] == [{"system"}] + [{"context", "emeter"}] * 6
+
+
+def spoil_replies(monkeypatch, spoil, times):
+    """The device's next ``times`` replies to a query arrive as ``spoil(body)``."""
+    real = HttpClient.post
+    queries: list[str] = []
+
+    async def post(self, url, **kwargs):
+        status, body = await real(self, url, **kwargs)
+        if str(url).endswith("/request"):
+            queries.append(str(url))
+            if len(queries) <= times:
+                body = spoil(body)
+        return status, body
+
+    monkeypatch.setattr(HttpClient, "post", post)
+    return queries
+
+
+SPOILED = {
+    "truncated": lambda body: body[:-5],
+    "html": lambda _body: b"<html><body>busy</body></html>",
+    "bad-signature": lambda body: bytes(32) + body[32:],
+}
+
+
+@pytest.mark.parametrize("sysinfo", [False, True])
+@pytest.mark.parametrize("kind", SPOILED)
+async def test_one_unusable_reply_costs_no_reading(
+    make_bench, monkeypatch, kind, sysinfo
+):
+    bench = await make_bench()
+    spoil_replies(monkeypatch, SPOILED[kind], times=1)
+    assert (await bench.poll(sysinfo=sysinfo))["ok"] == 1
+    assert len(bench.sysinfos if sysinfo else bench.written) == 1
+
+
+async def test_a_device_that_keeps_sending_unusable_replies_is_asked_twice(
+    make_bench, monkeypatch
+):
+    bench = await make_bench()
+    queries = spoil_replies(monkeypatch, SPOILED["truncated"], times=99)
+    assert (await bench.poll())["failed"] == 1
+    assert len(queries) == 2
+    assert bench.written == []
+
+
+async def test_a_refused_login_is_not_asked_again(make_bench):
+    from kasa.exceptions import AuthenticationError
+
+    from app.collector.kasa_compat import with_klap_recovery
+
+    bench = await make_bench()
+    calls = []
+
+    async def refused():
+        calls.append(1)
+        raise AuthenticationError("refused")
+
+    with pytest.raises(AuthenticationError):
+        await with_klap_recovery(bench.device, refused)
+    assert calls == [1]

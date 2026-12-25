@@ -35,7 +35,7 @@ from kasa.smart import SmartDevice
 
 from app.collector.dns_cache import get_hostname_cached
 from app.collector.iot_energy import UnstorableReading, read_energy, strip_total
-from app.collector.kasa_compat import with_configured_login
+from app.collector.kasa_compat import with_klap_recovery
 from app.collector.utils import (
     DeviceContext,
     async_retry,
@@ -774,11 +774,11 @@ class Poller:
         async with DeviceContext(device, ip, "emeter fetch"):
             readings: list[EmeterStatus] | None = None
             if isinstance(device, IotDevice):
-                readings = await with_configured_login(
+                readings = await with_klap_recovery(
                     device, partial(read_energy, device)
                 )
             else:
-                await with_configured_login(device, device.update)
+                await with_klap_recovery(device, device.update)
             if isinstance(device, IotStrip) or has_outlet_energy(device):
                 return await self.process_smart_strip_data(ip, device, readings)
             if device.has_emeter:
@@ -1028,7 +1028,7 @@ class Poller:
             update = device.update
             if isinstance(device, IotStrip):
                 update = partial(device.update, update_children=False)
-            await with_configured_login(device, update)
+            await with_klap_recovery(device, update)
             self.logger.debug(
                 "Fetched sysinfo for device %s: %s",
                 ip,
