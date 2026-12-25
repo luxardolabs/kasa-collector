@@ -113,11 +113,14 @@ class DeviceManager:
         # is what still lets reconcile/prune reason about "is this configured host
         # registered?" once the key is no longer the configured string.
         self.manual_addresses: dict[str, str] = {}
-        # DEVICE_HOSTS name -> the address its unfinished add connects to, and the client
-        # registered there before the add. Discovery can reach the device there first, and
-        # it is listed all the same. A record lives until the next pass, so a name that
-        # stops resolving vouches for no address.
-        self._adding_at: dict[str, tuple[str, Device | None]] = {}
+        # DEVICE_HOSTS name -> the address its unfinished add connects to. Discovery can
+        # reach the device there first, and it is listed all the same. A record lives until
+        # the next pass, so a name that stops resolving vouches for no address.
+        self._adding_at: dict[str, str] = {}
+        # Address -> a client registered there only on the strength of such a record, and
+        # whether the address was known before it. The client may hold a login given to it
+        # as listed, so it goes as soon as the address is not (_recall_loans).
+        self._on_loan: dict[str, tuple[Device, bool]] = {}
         # Registry key -> monotonic timestamp of the last SUCCESSFUL poll. A poll that
         # returned data is direct evidence the device is present; a silent broadcast is
         # only an inference that it is not. When the two disagree the evidence wins —
@@ -193,8 +196,13 @@ class DeviceManager:
         configured by name is resolved again first: one whose name now points elsewhere
         is dropped at its old address and re-added at the new one.
         """
-        unfinished, self._adding_at = self._adding_at, {}
+        self._adding_at.clear()
         await self._release_moved_manual_hosts()
+        await self._add_missing_manual_hosts()
+        await self._recall_loans()
+
+    async def _add_missing_manual_hosts(self) -> None:
+        """Attempt every configured host that is not currently registered."""
         missing = [
             entry
             for entry in self.device_hosts
@@ -209,7 +217,7 @@ class DeviceManager:
                 len(missing),
                 ", ".join(missing),
             )
-        await self._add_manual_devices(missing, unfinished)
+        await self._add_manual_devices(missing)
 
     async def _release_moved_manual_hosts(self) -> None:
         """Drop each name-configured host whose name no longer resolves to its address.
@@ -246,27 +254,37 @@ class DeviceManager:
             )
             del self.manual_addresses[entry]
             self._moved_to[entry] = resolved
-            await self._drop_address(address)
+            if not self._is_listed(address):  # no other entry has it
+                await self._drop_address(address)
 
-    async def _drop_address(self, address: str) -> None:
-        """Unregister and forget an address a name left, unless another entry has it."""
-        if self._is_listed(address):
-            return
+    async def _recall_loans(self) -> None:
+        """Drop each client on loan at an address that is no longer listed.
+
+        Runs once every name of the pass is resolved. An address known before the loan
+        stays known, so whatever answers there is probed again as the unlisted device it
+        is.
+        """
+        for address, (client, was_known) in list(self._on_loan.items()):
+            if self.devices.get(address) is not client:
+                del self._on_loan[address]  # replaced, or already dropped
+            elif not self._is_listed(address):
+                del self._on_loan[address]
+                await self._drop_address(address, forget=not was_known)
+
+    async def _drop_address(self, address: str, *, forget: bool = True) -> None:
+        """Unregister whatever is at ``address`` and close its client."""
         device = self.devices.pop(address, None)
         self.emeter_devices.pop(address, None)
         self.polling_devices.pop(address, None)
         self.last_poll_ok.pop(address, None)
         self.discovery_misses.pop(address, None)
         self.retired.pop(address, None)
-        self._forget(address)
+        if forget:
+            self._forget(address)
         if device is not None:
             await self._release(device)
 
-    async def _add_manual_devices(
-        self,
-        hosts: list[str],
-        unfinished: dict[str, tuple[str, Device | None]],
-    ) -> None:
+    async def _add_manual_devices(self, hosts: list[str]) -> None:
         """Connect and register the given manually configured hosts, in parallel.
 
         Processes devices specified in KASA_COLLECTOR_DEVICE_HOSTS environment
@@ -278,10 +296,6 @@ class DeviceManager:
         Uses parallel processing for faster initialization when multiple
         devices are configured. Errors for individual devices don't prevent
         others from being added.
-
-        ``unfinished`` holds the last pass's adds that failed. Discovery may have logged in
-        to a device at such an address because it was listed: that client is dropped when
-        the name now points elsewhere. One registered before the add is not the name's.
         """
         if not hosts:
             return
@@ -299,17 +313,7 @@ class DeviceManager:
             if not addresses:
                 raise OSError(f"{entry} resolves to no IPv4 address")
             address = addresses[0]
-            before = self.devices.get(address)
-            last = unfinished.get(entry)
-            if last is not None:
-                last_address, last_before = last
-                if last_address == address:
-                    before = last_before
-                elif last_address not in addresses:
-                    client = self.devices.get(last_address)
-                    if client is not None and client is not last_before:
-                        await self._drop_address(last_address)
-            self._adding_at[entry] = (address, before)
+            self._adding_at[entry] = address
             return address
 
         async def add_manual_device(ip: str) -> None:
@@ -499,11 +503,18 @@ class DeviceManager:
         so it is never logged in to over AES, whose every login hands the device a
         credential it could reuse (``KasaAPI.get_device``'s ``refuse_aes_login``).
         """
-        return (
-            ip in self.device_hosts
-            or ip in self.manual_addresses.values()
-            or any(ip == address for address, _ in self._adding_at.values())
-        )
+        return self._is_configured(ip) or ip in self._adding_at.values()
+
+    def _is_configured(self, ip: str) -> bool:
+        """Whether ``ip`` is an entry, or the address a name is registered at."""
+        return ip in self.device_hosts or ip in self.manual_addresses.values()
+
+    def _register(self, ip: str, device: Device) -> None:
+        """Register a client that discovery or the reclaim probe connected."""
+        if self._is_listed(ip) and not self._is_configured(ip):
+            self._on_loan[ip] = (device, ip in self.known_addresses)
+        self.devices[ip] = device
+        self._check_and_add_emeter_device(ip, device)
 
     def _warn_unlisted(self, ip: str) -> None:
         """Tell the operator once that ``ip`` was found but had its credentials withheld.
@@ -579,8 +590,7 @@ class DeviceManager:
                 discovered_device, username, password
             )
             if ready is not None:
-                self.devices[ip] = ready
-                self._check_and_add_emeter_device(ip, ready)
+                self._register(ip, ready)
                 device_name = get_device_name(ready)
                 hostname = await get_hostname_cached(ip)
                 # Show details on first run at INFO level
@@ -628,8 +638,7 @@ class DeviceManager:
                 )
 
                 # If authentication is successful, store the device
-                self.devices[ip] = authenticated_device
-                self._check_and_add_emeter_device(ip, authenticated_device)
+                self._register(ip, authenticated_device)
                 device_name = get_device_name(authenticated_device)
                 hostname = await get_hostname_cached(ip)
                 # Show details on first run at INFO level
@@ -693,8 +702,7 @@ class DeviceManager:
         try:
             # Try to connect without credentials as some devices may not require them
             unauthenticated_device = await KasaAPI.get_device(ip)
-            self.devices[ip] = unauthenticated_device
-            self._check_and_add_emeter_device(ip, unauthenticated_device)
+            self._register(ip, unauthenticated_device)
             device_name = get_device_name(unauthenticated_device)
             hostname = await get_hostname_cached(ip)
             # Show details on first run at INFO level
@@ -849,8 +857,7 @@ class DeviceManager:
                     refuse_aes_login=not self._is_listed(ip),
                 )
                 key = str(getattr(device, "host", "") or ip)
-                self.devices[key] = device
-                self._check_and_add_emeter_device(key, device)
+                self._register(key, device)
                 self.mark_reachable(key)
                 self.retired.pop(ip, None)
                 self.discovery_misses.pop(key, None)
@@ -887,14 +894,16 @@ class DeviceManager:
 
         Connected exactly as a reclaimed address is: credentials only where the
         trust rules allow them, and never over a password-sending login to a device
-        that is not listed.
+        that is not listed. An unfinished add lists only the client on loan there: one
+        registered before it belongs to a device the name merely points at.
         """
-        allow = self._may_use_credentials(key)
+        listed = self._is_configured(key) or key in self._on_loan
+        allow = listed or Config.KASA_COLLECTOR_TRUST_DISCOVERED_DEVICES
         return await KasaAPI.get_device(
             key,
             self.tplink_username if allow else None,
             self.tplink_password if allow else None,
-            refuse_aes_login=not self._is_listed(key),
+            refuse_aes_login=not listed,
         )
 
     def swap_client(self, key: str, old: Device, new: Device) -> bool:
@@ -902,6 +911,9 @@ class DeviceManager:
         if getattr(self, "_shutting_down", False) or self.devices.get(key) is not old:
             return False
         self.devices[key] = new
+        loans = getattr(self, "_on_loan", {})
+        if key in loans and loans[key][0] is old:
+            loans[key] = (new, loans[key][1])
         for registry in (self.emeter_devices, self.polling_devices):
             if registry.get(key) is old:
                 registry[key] = new

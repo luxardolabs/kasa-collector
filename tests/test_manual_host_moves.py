@@ -511,3 +511,189 @@ async def test_a_neighbour_away_when_a_name_passes_by_is_still_remembered(
     dns["plug.lan"] = ["10.0.0.77"]
     await manager.reconcile_manual_devices()
     assert STRANGER in manager.known_addresses
+
+
+def _logins(monkeypatch, answers):
+    """get_device whose clients carry the password they were given."""
+    from app.collector import device_manager as dm_mod
+
+    calls: list = []
+
+    async def get_device(address, user=None, pw=None, *, refuse_aes_login=False):
+        calls.append((address, pw, refuse_aes_login))
+        if not answers(address, len(calls)):
+            raise OSError(f"{address} unreachable")
+        return Plug(
+            alias=f"dev@{address}", host=address, has_emeter=True, closed=False, pw=pw
+        )
+
+    monkeypatch.setattr(dm_mod.KasaAPI, "get_device", get_device)
+    return calls
+
+
+# Each step is what DNS answers for "plug.lan" in one pass; None is a failed lookup.
+PATHS = {
+    "control-moves-at-once": [[STRANGER], ["10.0.0.77"]],
+    "lapses-then-moves": [[STRANGER], None, ["10.0.0.77"]],
+    "empty-then-moves": [[STRANGER], [], ["10.0.0.77"]],
+    "rotates-then-moves": [[STRANGER], ["10.0.0.77", STRANGER], ["10.0.0.77"]],
+    "lapses-fails-again-then-moves": [[STRANGER], None, [STRANGER], ["10.0.0.77"]],
+}
+
+
+@pytest.mark.parametrize("new_answers", [True, False])
+@pytest.mark.parametrize("path", PATHS)
+async def test_no_credentialed_client_stays_where_the_name_no_longer_points(
+    monkeypatch, tmp_path, path, new_answers
+):
+    dns: dict = {}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    found = {STRANGER: SmartDevice(host=STRANGER, alias="Kettle")}
+    _broadcast(monkeypatch, found)
+    # The add fails; discovery's own login, the second call, is answered. After that
+    # nothing answers at the old address, and the new one does or does not.
+    calls = _logins(
+        monkeypatch, lambda a, n: n == 2 or (a == "10.0.0.77" and new_answers)
+    )
+    for step, records in enumerate(PATHS[path]):
+        if records is None:
+            dns.pop("plug.lan", None)
+        else:
+            dns["plug.lan"] = records
+        await manager.discover_devices()
+        if step == 0:
+            assert manager.devices[STRANGER].pw == PASSWORD
+            assert calls[1] == (STRANGER, PASSWORD, False)
+    for _ in range(3):  # the name has settled on the new address
+        await manager.discover_devices()
+
+    assert not manager._is_listed(STRANGER)
+    left = manager.emeter_devices.get(STRANGER)
+    assert left is None, f"still polled with the account's login: {left}"
+
+
+@pytest.mark.parametrize("moving_name_listed_first", [False, True])
+async def test_a_device_another_name_still_points_at_is_not_dropped(
+    monkeypatch, tmp_path, moving_name_listed_first
+):
+    dns = {"plug.lan": [STRANGER], "kettle.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns)
+    names = ["plug.lan", "kettle.lan"]
+    manager.device_hosts = names if moving_name_listed_first else names[::-1]
+    found = {STRANGER: SmartDevice(host=STRANGER, alias="Kettle")}
+    _broadcast(monkeypatch, found)
+    _logins(monkeypatch, lambda _a, n: n == 3)  # two adds fail, discovery's login works
+    await manager.discover_devices()
+    client = manager.devices[STRANGER]
+
+    dns["plug.lan"] = ["10.0.0.77"]
+    found.clear()  # one lost broadcast
+    await manager.discover_devices()
+
+    assert manager._is_listed(STRANGER)
+    assert manager.devices.get(STRANGER) is client
+    assert not client.closed
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+async def test_a_neighbour_the_poller_reconnected_survives_a_passing_name(
+    monkeypatch, tmp_path, swapped
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns)
+    neighbour = _hold(manager, STRANGER, "Neighbour")
+    _logins(monkeypatch, lambda a, _n: a == "10.0.0.77")
+    await manager.discover_devices()
+    if swapped:  # the poller reconnects a strip whose outlet was disabled
+        fresh = Plug(alias="Neighbour", host=STRANGER, has_emeter=True, closed=False)
+        assert manager.swap_client(STRANGER, neighbour, fresh)
+    dns["plug.lan"] = ["10.0.0.77"]
+    await manager.discover_devices()
+    assert STRANGER in manager.devices
+    assert STRANGER in manager.known_addresses
+
+
+@pytest.mark.parametrize("handed_over", [False, True])
+async def test_a_client_handed_from_one_name_to_another_is_dropped_too(
+    monkeypatch, tmp_path, handed_over
+):
+    # kettle.lan leaves STRANGER in the pass plug.lan arrives there; then plug.lan leaves.
+    dns = {"plug.lan": ["10.0.0.88"], "kettle.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    manager.device_hosts = ["plug.lan", "kettle.lan"]
+    found = {STRANGER: SmartDevice(host=STRANGER, alias="Kettle")}
+    _broadcast(monkeypatch, found)
+    _logins(monkeypatch, lambda _a, n: n == 3)  # only discovery's login is answered
+    await manager.discover_devices()
+    assert manager.devices[STRANGER].pw == PASSWORD
+
+    dns["kettle.lan"] = ["10.0.0.77"]
+    if handed_over:
+        dns["plug.lan"] = [STRANGER]
+    await manager.discover_devices()
+    dns["plug.lan"] = ["10.0.0.99"]
+    for _ in range(3):
+        await manager.discover_devices()
+
+    assert not manager._is_listed(STRANGER)
+    assert STRANGER not in manager.emeter_devices
+
+
+@pytest.mark.parametrize("trust", [False, True])
+async def test_two_names_that_swap_addresses_are_both_collected(
+    monkeypatch, tmp_path, trust
+):
+    dns = {"plug.lan": [STRANGER], "kettle.lan": ["10.0.0.77"]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=trust)
+    manager.device_hosts = ["plug.lan", "kettle.lan"]
+    _broadcast(
+        monkeypatch,
+        {a: SmartDevice(host=a, alias="k") for a in (STRANGER, "10.0.0.77")},
+    )
+    _logins(monkeypatch, lambda _a, n: n > 2)
+    await manager.discover_devices()
+    dns.update({"plug.lan": ["10.0.0.77"], "kettle.lan": [STRANGER]})
+    await manager.discover_devices()
+    assert manager.manual_addresses == {"plug.lan": "10.0.0.77", "kettle.lan": STRANGER}
+    assert set(manager.emeter_devices) == {STRANGER, "10.0.0.77"}
+    assert not any(d.closed for d in manager.devices.values())
+
+
+async def test_a_name_leaving_an_address_listed_by_ip_keeps_its_client(
+    monkeypatch, tmp_path
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    manager.device_hosts = ["plug.lan", STRANGER]
+    _broadcast(monkeypatch, {STRANGER: SmartDevice(host=STRANGER, alias="k")})
+    _logins(monkeypatch, lambda _a, n: n == 3)
+    await manager.discover_devices()
+    client = manager.devices[STRANGER]
+    dns["plug.lan"] = ["10.0.0.77"]
+    await manager.discover_devices()
+    assert manager.devices[STRANGER] is client
+    assert not client.closed
+
+
+@pytest.mark.parametrize("on_loan", [True, False])
+async def test_a_reconnect_uses_the_listing_only_for_a_client_on_loan(
+    monkeypatch, tmp_path, on_loan
+):
+    # The poller reconnects a client while a name's add is unfinished at its address.
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    if on_loan:
+        _broadcast(monkeypatch, {STRANGER: SmartDevice(host=STRANGER, alias="Kettle")})
+    else:
+        _hold(manager, STRANGER, "Neighbour")
+    calls = _logins(monkeypatch, lambda a, n: n > 1 and a == STRANGER)
+    await manager.discover_devices()
+    old = manager.devices[STRANGER]
+    fresh = await manager.connect_fresh(STRANGER)
+    assert calls[-1] == (STRANGER, PASSWORD if on_loan else None, not on_loan)
+
+    assert manager.swap_client(STRANGER, old, fresh)
+    dns["plug.lan"] = ["10.0.0.77"]
+    _broadcast(monkeypatch, {})
+    await manager.reconcile_manual_devices()
+    assert (STRANGER in manager.devices) is not on_loan
