@@ -113,10 +113,11 @@ class DeviceManager:
         # is what still lets reconcile/prune reason about "is this configured host
         # registered?" once the key is no longer the configured string.
         self.manual_addresses: dict[str, str] = {}
-        # DEVICE_HOSTS name -> the address its unfinished add connects to. Discovery can
-        # reach the device there first, and it is listed all the same. A record lives until
-        # the next pass, so a name that stops resolving vouches for no address.
-        self._adding_at: dict[str, str] = {}
+        # DEVICE_HOSTS name -> the address its unfinished add connects to, and the client
+        # registered there before the add. Discovery can reach the device there first, and
+        # it is listed all the same. A record lives until the next pass, so a name that
+        # stops resolving vouches for no address.
+        self._adding_at: dict[str, tuple[str, Device | None]] = {}
         # Registry key -> monotonic timestamp of the last SUCCESSFUL poll. A poll that
         # returned data is direct evidence the device is present; a silent broadcast is
         # only an inference that it is not. When the two disagree the evidence wins —
@@ -192,7 +193,7 @@ class DeviceManager:
         configured by name is resolved again first: one whose name now points elsewhere
         is dropped at its old address and re-added at the new one.
         """
-        self._settle_unfinished_adds()
+        unfinished, self._adding_at = self._adding_at, {}
         await self._release_moved_manual_hosts()
         missing = [
             entry
@@ -208,19 +209,7 @@ class DeviceManager:
                 len(missing),
                 ", ".join(missing),
             )
-        await self._add_manual_devices(missing)
-
-    def _settle_unfinished_adds(self) -> None:
-        """Close the last pass's add records, before this pass resolves the names again.
-
-        Where the add failed and discovery then registered the device at that address, it
-        is the name's registration like any other: followed when the name moves, and not
-        connected a second time.
-        """
-        for entry, address in self._adding_at.items():
-            if entry not in self.manual_addresses and address in self.devices:
-                self.manual_addresses[entry] = address
-        self._adding_at.clear()
+        await self._add_manual_devices(missing, unfinished)
 
     async def _release_moved_manual_hosts(self) -> None:
         """Drop each name-configured host whose name no longer resolves to its address.
@@ -257,22 +246,27 @@ class DeviceManager:
             )
             del self.manual_addresses[entry]
             self._moved_to[entry] = resolved
-            if (
-                address in self.manual_addresses.values()
-                or address in self.device_hosts
-            ):
-                continue  # still configured under another entry
-            device = self.devices.pop(address, None)
-            self.emeter_devices.pop(address, None)
-            self.polling_devices.pop(address, None)
-            self.last_poll_ok.pop(address, None)
-            self.discovery_misses.pop(address, None)
-            self.retired.pop(address, None)
-            self._forget(address)
-            if device is not None:
-                await self._release(device)
+            await self._drop_address(address)
 
-    async def _add_manual_devices(self, hosts: list[str]) -> None:
+    async def _drop_address(self, address: str) -> None:
+        """Unregister and forget an address a name left, unless another entry has it."""
+        if self._is_listed(address):
+            return
+        device = self.devices.pop(address, None)
+        self.emeter_devices.pop(address, None)
+        self.polling_devices.pop(address, None)
+        self.last_poll_ok.pop(address, None)
+        self.discovery_misses.pop(address, None)
+        self.retired.pop(address, None)
+        self._forget(address)
+        if device is not None:
+            await self._release(device)
+
+    async def _add_manual_devices(
+        self,
+        hosts: list[str],
+        unfinished: dict[str, tuple[str, Device | None]],
+    ) -> None:
         """Connect and register the given manually configured hosts, in parallel.
 
         Processes devices specified in KASA_COLLECTOR_DEVICE_HOSTS environment
@@ -284,6 +278,10 @@ class DeviceManager:
         Uses parallel processing for faster initialization when multiple
         devices are configured. Errors for individual devices don't prevent
         others from being added.
+
+        ``unfinished`` holds the last pass's adds that failed. Discovery may have logged in
+        to a device at such an address because it was listed: that client is dropped when
+        the name now points elsewhere. One registered before the add is not the name's.
         """
         if not hosts:
             return
@@ -296,13 +294,22 @@ class DeviceManager:
             """
             if _is_ipv4(entry):
                 return entry
-            address = self._moved_to.pop(entry, None)
-            if address is None:
-                addresses = await resolve_ipv4s(entry)
-                if not addresses:
-                    raise OSError(f"{entry} resolves to no IPv4 address")
-                address = addresses[0]
-            self._adding_at[entry] = address
+            moved = self._moved_to.pop(entry, None)
+            addresses = [moved] if moved else await resolve_ipv4s(entry)
+            if not addresses:
+                raise OSError(f"{entry} resolves to no IPv4 address")
+            address = addresses[0]
+            before = self.devices.get(address)
+            last = unfinished.get(entry)
+            if last is not None:
+                last_address, last_before = last
+                if last_address == address:
+                    before = last_before
+                elif last_address not in addresses:
+                    client = self.devices.get(last_address)
+                    if client is not None and client is not last_before:
+                        await self._drop_address(last_address)
+            self._adding_at[entry] = (address, before)
             return address
 
         async def add_manual_device(ip: str) -> None:
@@ -495,7 +502,7 @@ class DeviceManager:
         return (
             ip in self.device_hosts
             or ip in self.manual_addresses.values()
-            or ip in self._adding_at.values()
+            or any(ip == address for address, _ in self._adding_at.values())
         )
 
     def _warn_unlisted(self, ip: str) -> None:

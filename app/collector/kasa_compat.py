@@ -6,7 +6,7 @@
   password), which REPLACES the configured login in that client: it then never offers the
   account's password again. The configured one is put back first.
 - An IOT device answered with something that is not a KLAP message (a truncated body, a
-  plain html page, a bad signature). python-kasa drops the session and raises a bare
+  plain html page, a bad signature) or with an HTTP error, at the login too. python-kasa drops the session and raises a bare
   ``KasaException`` without asking again, and the next call logs in afresh.
 
 ``reclass_strip_if_needed`` is TEMPORARY: delete it the moment upstream classifies IOT

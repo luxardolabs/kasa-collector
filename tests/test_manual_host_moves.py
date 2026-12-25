@@ -370,16 +370,144 @@ async def test_a_duplicate_entry_leaves_no_stale_listed_address(
     assert not manager._is_listed(stranger)
 
 
-async def test_a_listed_device_discovery_registered_is_not_connected_again(
-    monkeypatch, tmp_path
+def _hold(manager, address, alias):
+    """What an earlier pass's discovery registered at ``address``."""
+    client = Plug(alias=alias, host=address, has_emeter=True, closed=False)
+    manager.devices[address] = client
+    manager._check_and_add_emeter_device(address, client)
+    return client
+
+
+@pytest.mark.parametrize("add_fails_once", [False, True])
+@pytest.mark.parametrize("keep_missing", [True, False])
+@pytest.mark.parametrize("trust", [True, False])
+async def test_a_client_older_than_the_failed_add_is_not_the_names(
+    monkeypatch, tmp_path, add_fails_once, keep_missing, trust
 ):
-    manager = _manager(monkeypatch, tmp_path, {"plug.lan": ["10.0.0.77"]})
+    # The lamp discovery registered at "10.0.0.77" is gone; the listed plug got its address (a
+    # router reboot) and is still starting when the name is first tried there.
+    from app.core.config import Config
+
+    monkeypatch.setattr(Config, "KASA_COLLECTOR_KEEP_MISSING_DEVICES", keep_missing)
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=trust)
+    calls: list = []
+    up = {"now": True}
+    _get_device(monkeypatch, lambda _a: up["now"], calls)
+    await manager.discover_devices()
+    lamp = _hold(manager, "10.0.0.77", "Lamp")
+
+    dns["plug.lan"] = ["10.0.0.77"]
     _broadcast(
         monkeypatch, {"10.0.0.77": SmartDevice(host="10.0.0.77", alias="Kettle")}
     )
+    up["now"] = not add_fails_once
+    await manager.discover_devices()
+    up["now"] = True  # the plug answers from here on
+    for _ in range(6):
+        await manager.discover_devices()
+
+    assert manager.devices["10.0.0.77"] is not lamp, (
+        "the listed plug is never connected"
+    )
+    assert manager.emeter_devices["10.0.0.77"].alias == "dev@10.0.0.77"
+    assert lamp.closed
+
+
+@pytest.mark.parametrize("passes_by", [False, True])
+async def test_a_neighbours_client_survives_a_name_that_only_passed_by(
+    monkeypatch, tmp_path, passes_by
+):
+    # The name points at an unlisted, collected device for one pass; its add fails there.
+    dns = {"plug.lan": [STRANGER] if passes_by else ["10.0.0.77"]}
+    manager = _manager(monkeypatch, tmp_path, dns)
+    neighbour = _hold(manager, STRANGER, "Neighbour")
     calls: list = []
-    _get_device(monkeypatch, lambda _address: len(calls) > 1, calls)
+    _get_device(monkeypatch, lambda a: a == "10.0.0.77", calls)
+    await manager.discover_devices()
+    dns["plug.lan"] = ["10.0.0.77"]
+    await manager.discover_devices()
+    assert manager.devices.get(STRANGER) is neighbour
+    assert not neighbour.closed
+    assert STRANGER in manager.known_addresses
+
+
+@pytest.mark.parametrize("whole", [True, False])
+async def test_a_half_started_device_discovery_registered_is_added_again(
+    monkeypatch, tmp_path, whole
+):
+    from app.collector import device_manager as dm_mod
+
+    # A device still starting: the add fails, then discovery gets a state with no meter.
+    manager = _manager(monkeypatch, tmp_path, {"plug.lan": ["10.0.0.77"]})
+    _broadcast(monkeypatch, {"10.0.0.77": Plug(alias="Strip", host="10.0.0.77")})
+
+    async def ready(device, user=None, pw=None):
+        return Plug(alias="Strip", host="10.0.0.77", has_emeter=whole, closed=False)
+
+    monkeypatch.setattr(dm_mod.KasaAPI, "authenticate_discovered_device", ready)
+    calls: list = []
+    _get_device(monkeypatch, lambda _a: len(calls) > 1, calls)
+    for _ in range(4):
+        await manager.discover_devices()
+    assert "10.0.0.77" in manager.emeter_devices
+
+
+@pytest.mark.parametrize("registered", [False, True])
+async def test_a_lapsed_name_whose_add_never_succeeded_lists_nothing(
+    monkeypatch, tmp_path, registered
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    if registered:
+        _hold(manager, STRANGER, "stranger")
+    calls: list = []
+    _get_device(monkeypatch, lambda _a: False, calls)
+    await manager.discover_devices()
+    del dns["plug.lan"]
     for _ in range(3):
         await manager.discover_devices()
-    assert len(calls) == 2, calls
-    assert manager.manual_addresses == {"plug.lan": "10.0.0.77"}
+    calls.clear()
+    with pytest.raises(OSError):
+        await manager.connect_fresh(STRANGER)
+    assert [c for c in calls if c[1] == PASSWORD] == []
+    assert not manager._is_listed(STRANGER)
+
+
+async def test_a_client_kept_over_several_failed_adds_goes_when_the_name_moves(
+    monkeypatch, tmp_path
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns, trust=False)
+    found = {STRANGER: SmartDevice(host=STRANGER, alias="Kettle")}
+    _broadcast(monkeypatch, found)
+    calls: list = []
+    # Only discovery's own login, the second call, is ever answered.
+    _get_device(monkeypatch, lambda _address: len(calls) == 2, calls)
+    for _ in range(3):
+        await manager.discover_devices()
+    client = manager.devices[STRANGER]
+
+    dns["plug.lan"] = ["10.0.0.77"]
+    found.clear()
+    await manager.discover_devices()
+
+    assert manager.devices == {}
+    assert client.closed
+    assert not manager._is_listed(STRANGER)
+    assert STRANGER not in manager.known_addresses
+
+
+async def test_a_neighbour_away_when_a_name_passes_by_is_still_remembered(
+    monkeypatch, tmp_path
+):
+    dns = {"plug.lan": [STRANGER]}
+    manager = _manager(monkeypatch, tmp_path, dns)
+    _hold(manager, STRANGER, "Neighbour")
+    calls: list = []
+    _get_device(monkeypatch, lambda a: a == "10.0.0.77", calls)
+    await manager.reconcile_manual_devices()
+    del manager.devices[STRANGER]  # pruned: it missed several discovery rounds
+    dns["plug.lan"] = ["10.0.0.77"]
+    await manager.reconcile_manual_devices()
+    assert STRANGER in manager.known_addresses
