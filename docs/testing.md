@@ -15,6 +15,8 @@ make mypy    # luxlint --mypy (mount-only)
 make check   # the fleet gate: pins, lint, mypy, test, arch, audit, secret scan
 ```
 
+`test-suite.pytest.ini` is the pytest config luxlint emits, committed so that a clone that cannot pull the guard images can run `make test-one FILES='tests/<file>.py'`. Never edit it: the test block refuses a copy that differs from the pinned luxlint's. After a luxlint bump that changes it, write it again with `luxlint --emit-config pytest > test-suite.pytest.ini`.
+
 ## End-to-end harness (no hardware)
 
 `make test-e2e` proves the whole pipeline — **fake Kasa devices → collector → InfluxDB** — with zero physical devices and zero published host ports (so it's safe in CI and on a busy host).
