@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.390.0",
+  "guard_version": "0.393.0",
   "repo": "/repo",
   "targets": [
     {
@@ -830,7 +830,7 @@
       {
         "rule": "repo.images_on_fleet_line",
         "status": "PASS",
-        "since": "0.282.0",
+        "since": "0.392.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
@@ -1023,6 +1023,19 @@
         "example": ""
       },
       {
+        "rule": "repo.database_backed_up",
+        "status": "INERT",
+        "since": "0.393.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no deployed compose stack runs a production Postgres server",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.compose_no_source_mounts",
         "status": "PASS",
         "since": "0.376.0",
@@ -1050,13 +1063,13 @@
       },
       {
         "rule": "repo.front_upstream_pinned",
-        "status": "INERT",
+        "status": "PASS",
         "since": "0.390.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
-        "inert": true,
-        "inert_reason": "no compose service runs a proxy on a network other projects' containers join \u2014 nothing to check",
+        "inert": false,
+        "inert_reason": "",
         "unjudged": [],
         "fix": "",
         "example": ""
@@ -1109,6 +1122,19 @@
         "deferred": false,
         "inert": false,
         "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.browser_smoke_wired",
+        "status": "INERT",
+        "since": "0.393.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no fastapi-web or static-web target: there are no pages to open in a browser",
         "unjudged": [],
         "fix": "",
         "example": ""
@@ -1244,6 +1270,19 @@
         "example": ""
       },
       {
+        "rule": "repo.migration_lock_waits_bounded",
+        "status": "INERT",
+        "since": "0.393.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "no alembic env.py that calls context.configure(...): no migration runs here",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.migrations_run_at_deploy",
         "status": "INERT",
         "since": "0.378.0",
@@ -1362,20 +1401,20 @@
       }
     ],
     "summary": {
-      "PASS": 78,
+      "PASS": 79,
       "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 13
+      "INERT": 15
     }
   },
   "summary": {
-    "PASS": 88,
+    "PASS": 89,
     "FAIL": 0,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 15
+    "INERT": 17
   },
-  "commit": "8e42e7d7a13e561cea7d1e6cd8f36407b0c06571",
-  "generated_at": "2026-12-25T02:39:48Z"
+  "commit": "f5fbd103f2b2c1b8439ddf339d9fbae61f3d6361",
+  "generated_at": "2026-12-30T23:16:22Z"
 }
