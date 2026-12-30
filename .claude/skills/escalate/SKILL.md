@@ -3,7 +3,7 @@ name: escalate
 description: Escalate a fleet guard (luxarch, luxlint, luxaudit, luxios) the fleet way when a red is genuinely wrong or a guard conflicts with a standard — search LuxPM first, file a self-contained fleet-escalation in this repo's project with a repro and numbers, and leave the red lit while it is open.
 ---
 
-<!-- luxarch:escalate-skill asset v12 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit escalate-skill`. -->
+<!-- luxarch:escalate-skill asset v15 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit escalate-skill`. -->
 
 # Escalate a guard
 
@@ -23,16 +23,19 @@ The test before filing: could the maintainer answer "apply the remedy in the fix
 
 **What the guards emit or prescribe is escalated, never patched or replaced.** A real defect in an emitted asset (unedited) or in text copied word for word from a playbook remedy or a rule's fix text, found by an `/adversarial` round or anywhere else, is an escalation: `asset-defect` for an emitted asset, `remedy-fails` for a prescribed remedy. Never patch that text locally, and never clear the red with a mechanism of your own (a start-command switch, a parser, a new dependency) while the prescribed one exists: a remedy that does not fit this repo is `remedy-fails`.
 
-**Work that belongs to someone else is a request to them, never an escalation.** A step the standard gives to infra (an edge map line, an upstream), to the owner (a data copy, a hold, a token), or to another repo's agent goes to them as the standard says, while you do the rest. A guard escalation says the guard is wrong; it is not how to hand off a step.
+**Work that belongs to someone else is a request to them, never an escalation.** A step the standard gives to infra (an edge map line, an upstream: `/infra-request`), to the owner (a data copy, a hold, a token), or to another repo's agent goes to them as the standard says, while you do the rest. A guard escalation says the guard is wrong; it is not how to hand off a step.
+
+**A blocker is an escalation of its own.** A guard defect that holds a site is filed under its own key, whatever issue you found it in: a line in a burn-down issue, a comment or a close summary is read by no maintainer's sweep. The issue it holds names that key.
 
 Every escalation declares its kind, on a `Kind:` line:
 
 - `false-red`: correct code is red. `remedy-fails`: the documented remedy, applied, still reds or breaks the code. `conflict`: two guard requirements cannot both be met. Each of these says the remedy cannot work here, so you tried it: commit the attempt in the issue's worktree and name it on a `Remedy applied: <sha>` line. **Land every step that works now: an escalation holds back one site, never the rest of the issue.** For `conflict`, the commit is every repo-side step that works, and it lands; the red stays lit on the one part the other requirement refuses. A conflict also names its other requirement on a `Conflicts with: <rule or doc section>` line, and its landed commit changes a file the escalation names. For `false-red` and `remedy-fails`, the attempt reds or breaks the code, so only it stays off main.
 - `false-green`: broken code the rule passes. `asset-defect`: an emitted asset, unedited, fails. `missing-rule`: a fleet concern no rule checks (FLEET-ONBOARDING-STANDARD, retiring a hand-rolled check). No remedy exists to apply, so no commit is named.
+- `wrong-fact`: the guard reports a site or a fact that is not so, in a sweep, a status or a red: a file git ignores or the image does not hold, a count or a language that is not this repo's. No code is wrong, so the documented remedy has nothing to change and no commit is named. Say what the guard prints on a `Guard says:` line and what is so on an `In fact:` line, which ends with the command that shows it, in backticks, and its output (`` `<command>` -> <output> ``). A rule that reds correct code for what the code is stays `false-red`, with its attempt.
 
 Keep an unlanded attempt until the escalation closes: `git branch escalation/<this issue's key> <sha>` before the worktree is landed or pruned, because pruning deletes the worktree's branch and the maintainer reads the commit (`git show <sha>`).
 
-The emitted `escalation-remedy-tried` hook (`luxarch --emit hooks`) denies filing a guard escalation (a `[<guard> ESCALATION]` title, or `fleet-escalation` beside the guard's label), or rewriting its title, without its `Kind:` line, or with a remedy kind whose `Remedy applied:` commit is not in this repository, changes no file, or (for `false-red` and `remedy-fails`) is already landed (on a `main` / `master` / `dev` / `develop` / `trunk` branch, local or pushed, the `init.defaultBranch`, a remote's default branch, or the main checkout's branch). Put the attempt's sha first on the `Remedy applied:` line, and write the fields in your own text (on their own lines, or inline after other fields): a field inside a code fence or a `>` quote is not read. Pushing the attempt's own branch so others can read it is fine.
+The emitted `escalation-remedy-tried` hook (`luxarch --emit hooks`) denies filing a guard escalation (a `[<guard> ESCALATION]` title, or `fleet-escalation` beside the guard's label), or rewriting its title, without its `Kind:` line, or with a `wrong-fact` that lacks its two lines, or with a remedy kind whose `Remedy applied:` commit is not in this repository, changes no file, or (for `false-red` and `remedy-fails`) is already landed (on a `main` / `master` / `dev` / `develop` / `trunk` branch, local or pushed, the `init.defaultBranch`, a remote's default branch, or the main checkout's branch). Put the attempt's sha first on the `Remedy applied:` line, and write the fields in your own text (on their own lines, or inline after other fields): a field inside a code fence or a `>` quote is not read. Pushing the attempt's own branch so others can read it is fine.
 
 ## 1. Search first
 

@@ -3,7 +3,7 @@ name: adversarial-audit
 description: Attack the WHOLE platform, not just a change — take the attack surface from `luxarch --sweep attack-surface`, rank it by this repo's committed audit profile, hand each slice to an independent attacker, verify every break with a second agent, and file each confirmed break in LuxPM with its failing test. Direct it in plain words ("what changed since the last release", "just payments, go deep", "quick"); re-runs attack only what changed. Use for a first full review of an app, on the owner's schedule, or when asked to audit or red-team the platform.
 ---
 
-<!-- luxarch:adversarial-audit-skill asset v18 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-audit-skill`. -->
+<!-- luxarch:adversarial-audit-skill asset v19 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-audit-skill`. -->
 
 # Adversarial audit: the whole platform
 
@@ -110,7 +110,13 @@ Ask the owner first only when their words conflict ("quick but everything"), whe
 
 ## 4. Attack, one slice per attacker
 
-Batch the planned slices into rounds of at most 8 attackers. Run each round as a workflow (or as parallel background agents with the Agent tool), every attacker a **general-purpose** agent on the strongest model, never a cheaper tier, one per slice, each with a time box of **45 minutes of attack work** (step 8, "Every round has a budget"; ADR-009): at the box, it reports what it reproduced and lists the rest as NOT REACHED. The session stays where the attackers were launched until every one reports: a subagent runs in the session's current worktree, so entering another worktree mid-round leaves each attacker refused every command against its own. A round that stops early is re-run, for the slices it did not finish, before the report: every planned slice is attacked in this run, and the registry records only what was attacked.
+Batch the planned slices into rounds of at most 8 attackers. Run each round as a workflow (or as parallel background agents with the Agent tool), every attacker a **general-purpose** agent on the strongest model, never a cheaper tier, and with `effort: high`, whatever the session's own level is, one per slice, each with a time box of **45 minutes of attack work** (step 8, "Every round has a budget"; ADR-009): at the box, it reports what it reproduced and lists the rest as NOT REACHED. The session stays where the attackers were launched until every one reports: a subagent runs in the session's current worktree, so entering another worktree mid-round leaves each attacker refused every command against its own. A round that stops early is re-run, for the slices it did not finish, before the report: every planned slice is attacked in this run, and the registry records only what was attacked.
+
+**Their containers run on a rented machine where this host has one.** `<runner>` is `.luxarch-remote/remote_run.py` in the directory that holds the repositories' main checkouts, its path written out. A host without that file (a Mac, an airgapped one) runs everything here: delete the prompt's ON A RENTED MACHINE block and go on. With it, each batch of attackers shares one round, held from the audited checkout before they are launched:
+
+1. in the background, `python3 <runner> --open <scratch>`. It takes a place on a machine that test runs share, for 60 minutes. The directory is outside every checkout; Files named as settings, passwords or keys (`*.env`, `*credentials*`, `*.pem`) are not sent, and the first command names them; a template (`.env.example`) is;
+1. `python3 <runner> --in <scratch> true`, which waits for it. Exit 0: the round is open, and the prompt keeps the block. Exit 75: no machine is to be had, the output says why, and the batch runs here as on a host without the runner;
+1. when every attacker of the batch has reported, `python3 <runner> --close <scratch>`. A round that is not closed ends at its time, or after 20 minutes with no command in it. The verifiers (step 5) get a round of their own the same way.
 
 The attacker prompt, filled in per slice:
 
@@ -169,6 +175,18 @@ compose file to run it. Show a control
 that passes, so the failure is the code's and not the harness's. Otherwise mark it UNREPRODUCED
 with the reason.
 
+NO `make test-one` (no `test-one:` target in the Makefile: a static-web repo has no test block, and
+`repo.test_block_wired` is N/A there): a test is one file for the unit-test runner the repo has
+(vitest, jest), `adversarial-<topic>.test.ts`, in a copy of the checkout in your scratch dir. Its
+dependencies are installed there once (`npm ci` in the node image the repo's Makefile or Dockerfile
+names, the one step with a network); then that image runs the one file with `--network none` (`npx
+vitest run <file>`). What only a browser shows (script run from a URL, storage or a message) is a
+probe: the built site (the bundler's output, or the directory the repo publishes) served by `python3
+-m http.server` INSIDE the `browser-smoke` image the luxarch pin names (`luxarch --playbook
+browser-smoke`), with `--network none`, and a Playwright script in that container opening it at
+127.0.0.1. What the server answers (headers, redirects, dotfiles) is a probe of the production image
+on an `--internal` network. Read each `make test-one` in this prompt as these.
+
 TARGET: your requests reach only this work's throwaway stack, never a real host. Address it by
 container name or 127.0.0.1, and send the real host name only as a header (`curl -H 'Host: <name>'`,
 playwright `extra_http_headers`). A script that needs the real name in its URL (a cookie domain, TLS)
@@ -197,6 +215,18 @@ so a script's mistake lands on every session there. Every script you run:
 - holds a bare red and a bare green control, and the report shows both results.
 A round in which nothing executed is INCONCLUSIVE, with what stopped it, never "no breaks".
 
+ON A RENTED MACHINE (the author deletes this block when no round is open): every docker command, probe
+script and test run goes there, none on this machine. Put `python3 <runner> --in <scratch>/<slice id>`
+before the command and write its paths as they are here: `python3 <runner> --in <scratch>/<slice id>
+docker run --rm --network none -v <scratch>/<slice id>:/s -v <checkout>:/w:ro -w /s <image> sh
+/s/<script>`. <scratch>/<slice id> goes there before each command and what the command wrote there
+comes back after it; <checkout> stands there as it was when the round opened. The throwaway stack is
+started and probed the same way, and your test file is `python3 <runner> --in <scratch>/<slice id>
+make test-one FILES=tests/test_adversarial_<topic>.py`, which sends the checkout as it is now. An
+image only this machine has goes with `--image <image>` before `--in`. The exit is the command's own.
+One that ends with `remote-run: not run there` and exit 75 has no result: it is INCONCLUSIVE with that
+reason, and you never run it on this machine instead.
+
 CONSTRAINTS: read-only on the repo except <scratch>/<slice id>/ and your one test file
 (`tests/test_adversarial_<topic>.py`), named in your report; no commits, pushes, git config
 changes or tracker writes.
@@ -210,14 +240,15 @@ not attack and why. Then every host your scripts connected to, read from the scr
 
 ## 5. Verify every confirmed finding
 
-A large sweep drifts toward plausible findings that are not real. **Merge duplicates first:** findings with the same reproduction and the same failing line are one finding, whatever their titles, routes or slices say, and are verified once. Before anything is filed, give each CONFIRMED finding to a second **independent** agent (strongest model) with only the finding, its reproduction, and the repo:
+A large sweep drifts toward plausible findings that are not real. **Merge duplicates first:** findings with the same reproduction and the same failing line are one finding, whatever their titles, routes or slices say, and are verified once. Before anything is filed, give each CONFIRMED finding to a second **independent** agent (strongest model, `effort: high`) with only the finding, its reproduction, and the repo:
 
 ```
 Another agent claims this defect in <repo>: <finding>. Its reproduction: <test or probe>.
 Decide whether it is REAL. Run the reproduction yourself; check that it fails for the reason
 claimed and not because of the harness, a fixture, or a misread; check the control passes; look
 for the guard or test that should already have caught it. Read-only except <scratch>/verify/, and
-every script you run follows WHERE ATTACK SCRIPTS RUN in step 4's prompt, with <scratch>/verify as /s.
+every script you run follows WHERE ATTACK SCRIPTS RUN in step 4's prompt, and ON A RENTED MACHINE while a
+round is open, with <scratch>/verify as /s.
 REPORT: REAL, NOT REAL or INCONCLUSIVE, with the run's output. REAL: the severity and the smallest
 fix. NOT REAL only with a demonstrated reason: the control fails the same way, the code path cannot be
 reached, or the claimed behaviour is correct. INCONCLUSIVE when you could not decide: the reproduction
@@ -230,7 +261,7 @@ Tier the verification by what is at stake. **Full verification** (the second age
 
 ## 6. `deep` only: the chaining pass
 
-One more independent **general-purpose** agent, on the strongest model (judgment work, never a cheaper tier), gets every REAL finding and UNREPRODUCED lead from this run, plus the profile, and asks how two of them combine into something worse than either: a low-severity read that hands over the id a second slice trusts, an unauthenticated write that a background job later acts on. Same evidence bar; same verification for anything it confirms.
+One more independent **general-purpose** agent, on the strongest model (judgment work, never a cheaper tier) with `effort: high`, gets every REAL finding and UNREPRODUCED lead from this run, plus the profile, and asks how two of them combine into something worse than either: a low-severity read that hands over the id a second slice trusts, an unauthenticated write that a background job later acts on. Same evidence bar; same verification for anything it confirms.
 
 ## 7. Record the run
 
@@ -253,7 +284,7 @@ Then record the run in two places:
 
   Delete the tables of the `retired` ids the sweep lists for the target you audited (in a repo with several targets, each id carries its target's `<app>:` prefix and the sweep only ever retires its own); leave unattacked slices' tables as they were. A slice whose round did not finish gets no table, so it stays `stale` or `never`.
 
-- **The issue this run works, in LuxPM** (the owner's order to audit, or the audit epic the owner keeps). One activity titled `adversarial-audit run <date>`: the Plan line, the commit, the slices attacked and skipped (with why), and the counts CONFIRMED, REAL, NOT REAL, UNREPRODUCED and fixed. LuxPM holds the findings and their fixes; the file holds what was attacked, when, and what matters.
+- **The issue this run works, in LuxPM** (the owner's order to audit, or the audit epic the owner keeps). One activity titled `adversarial-audit run <date>`: the Plan line, the commit, the slices attacked and skipped (with why), the counts CONFIRMED, REAL, NOT REAL, UNREPRODUCED and fixed, and for each batch its agents' model and effort, their tokens and minutes (each Agent result states both) and where its containers ran (the rented machine, or here and why). LuxPM holds the findings and their fixes; the file holds what was attacked, when, and what matters.
 
 ## 8. Work every finding in this run
 

@@ -1,5 +1,5 @@
 """Labels as LuxPM stores them, and which issues are escalations by their labels or title: what the
-hooks that judge a label compare. Python 3.9 and the standard library only."""
+hooks that judge a label compare; and what a request to infra is. Python 3.9 and the standard library only."""
 
 from __future__ import annotations
 
@@ -57,6 +57,16 @@ def is_escalation(title: object, labels: list[str]) -> bool:
     ):
         return True
     return bool(_ESCALATION_TITLE.search(str(title or "")))
+
+
+# infra works its own queue: it lists this label in every project, exactly so (LuxPM's filter is exact)
+INFRA_REQUEST = "infra-request"
+_INFRA_WAIT = re.compile(r"infra agent:\s*\S.*", re.DOTALL)
+
+
+def infra_wait(waiting: object) -> bool:
+    """This `waiting_on` names infra as the one who acts next: `infra agent: <the change>`."""
+    return bool(_INFRA_WAIT.fullmatch(str(waiting or "").strip()))
 
 
 def row_labels(row: Issue | None) -> list[str]:

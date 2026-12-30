@@ -3,7 +3,7 @@ name: owner-decisions
 description: Walk every issue waiting on the owner, one question at a time - each with its evidence, one recommendation and a skip - and apply each answer in LuxPM at once. Run it when the owner asks what is waiting on them, asks for "the evidence and recommendation" for issues, or wants to clear the decisions that have stacked up.
 ---
 
-<!-- luxarch:owner-decisions-skill asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit owner-decisions-skill`. -->
+<!-- luxarch:owner-decisions-skill asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit owner-decisions-skill`. -->
 
 # Owner decisions
 
@@ -47,7 +47,7 @@ One `AskUserQuestion` call with one question per issue; the next call only after
   <the question, answerable in one word>
   ```
 
-- **options:** the recommendation first, its label ending `(Recommended)`; then the real alternative, saying what it costs; then `Skip for now`, "stays on hold, nothing changes". No other option.
+- **options:** the recommendation first, its label ending `(Recommended)`; then the real alternative, saying what it costs; then `Skip for now`, "stays on hold, nothing changes". No other option. An option that takes checklist items out of the issue says `takes out` and their numbers right after it, as a clause of its own (`takes out #4 and #7; the rest is built`): that is what lets step 4 record the cut without asking again. Any other wording, a note the owner adds, or a later answer about the issue sends the cut to their permission prompt.
 
 Before sending it, check the recommendation against the guidance you cited. If the two disagree, the question is wrong: recommend what the guidance prescribes, or the escalation. An option that breaks a ratified standard is never offered.
 
@@ -59,8 +59,16 @@ When the owner answers with a question, answer it with evidence, then ask again.
 
 One `luxpm_update_issue` per answer, before the next question:
 
-- a `comment` titled `Owner ruling` that quotes the answer and names what was asked;
+- a `comment` titled `Owner ruling` that quotes the answer and names what was asked. When it takes checklist items out, the comment lists them, each by its number and whole title, and the issue then closes without them, unticked. A later ruling that wants some of them after all lists those under `Put back:` the same way. Send the comment's `title`: LuxPM files one without it as `Comment`:
+
+  ```text
+  Taken out:
+  - #4 <the item's title>
+  - #7 <the item's title>
+  ```
+
 - `waiting_on: "null"`, and the state the ruling implies: `todo` to build it, or `done` with a `close_summary` when nothing is left to do;
+
 - a cancel or a delete as its own exact tool call: the owner approves it in the permission prompt.
 
 `Skip for now` leaves the issue on hold with its question. If the issue lacked its evidence or its recommendation, add the ones you just wrote as a comment, so the next run and the next agent start from them.

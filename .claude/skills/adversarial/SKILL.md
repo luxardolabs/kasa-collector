@@ -3,7 +3,7 @@ name: adversarial
 description: Attack a change before calling it done — an independent agent that did not write the change tries to make it wrong (security, tenant isolation, data integrity, money, the real stack), reproduces each break as a failing test or a probe, and the author fixes every confirmed break and commits the test. Run it from /wrap-up for any change touching auth, tenancy, data writes or migrations, money, secrets or personal data, deploys, or a guard-red fix.
 ---
 
-<!-- luxarch:adversarial-skill asset v13 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-skill`. -->
+<!-- luxarch:adversarial-skill asset v14 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit adversarial-skill`. -->
 
 # Adversarial pass
 
@@ -134,7 +134,15 @@ What the change does with that text (where it is wired, what values fill its `ED
 
 ## 2. Spawn the attacker
 
-Use the Agent tool with a **general-purpose** agent, on the strongest model (the session's own; never a cheaper tier for this). **Launch it with the session inside the attacked issue's worktree, and do not leave that worktree until it reports.** A subagent runs in the session's current worktree, not the one its brief names: once the session enters another worktree, Claude Code refuses every command the attacker runs against its own, and the round comes back with nothing run. Run it in the background only if your other work is in that same worktree. Spawn **one** attacker per round, with a time box of **45 minutes of attack work** (step 0, "Every round has a budget"; ADR-009): at the box, it reports what it reproduced and lists the rest as NOT REACHED. A change to authentication, authorization, tenant isolation or money gets its second look as a second round (step 4), never as a second attacker in the same round. The prompt, filled in:
+Use the Agent tool with a **general-purpose** agent, on the strongest model (the session's own; never a cheaper tier for this) and with `effort: high`, whatever the session's own level is. **Launch it with the session inside the attacked issue's worktree, and do not leave that worktree until it reports.** A subagent runs in the session's current worktree, not the one its brief names: once the session enters another worktree, Claude Code refuses every command the attacker runs against its own, and the round comes back with nothing run. Run it in the background only if your other work is in that same worktree. Spawn **one** attacker per round, with a time box of **45 minutes of attack work** (step 0, "Every round has a budget"; ADR-009): at the box, it reports what it reproduced and lists the rest as NOT REACHED. A change to authentication, authorization, tenant isolation or money gets its second look as a second round (step 4), never as a second attacker in the same round.
+
+**Its containers run on a rented machine where this host has one.** `<runner>` is `.luxarch-remote/remote_run.py` in the directory that holds the repositories' main checkouts, its path written out. A host without that file (a Mac, an airgapped one) runs everything here: delete the prompt's ON A RENTED MACHINE block and go on. With it, hold a round before you spawn the attacker, from the attacked worktree with the change committed:
+
+1. in the background, `python3 <runner> --open <scratch dir>`. It takes a place on a machine that test runs share, for 60 minutes. The directory is outside every checkout; Files named as settings, passwords or keys (`*.env`, `*credentials*`, `*.pem`) are not sent, and the first command names them; a template (`.env.example`) is;
+1. `python3 <runner> --in <scratch dir> true`, which waits for it. Exit 0: the round is open, and the prompt keeps the block. Exit 75: no machine is to be had, the output says why, and the round runs here as on a host without the runner;
+1. when the attacker has reported and your own re-probes are done, `python3 <runner> --close <scratch dir>`. A round that is not closed ends at its time, or after 20 minutes with no command in it. Each attack round opens its own.
+
+The prompt, filled in:
 
 ```
 You are attacking a change in <repo> that you did not write. Your job is to make it WRONG.
@@ -189,6 +197,18 @@ so the failure is the change's, not the harness's. A suspicion you tried and cou
 UNREPRODUCED, with why. One you could not try (the run errored or timed out, a service or harness you
 could not set up) is INCONCLUSIVE, with what stopped you: never report it as clean.
 
+NO `make test-one` (no `test-one:` target in the Makefile: a static-web repo has no test block, and
+`repo.test_block_wired` is N/A there): a test is one file for the unit-test runner the repo has
+(vitest, jest), `adversarial-<topic>.test.ts`, in a copy of the checkout in your scratch dir. Its
+dependencies are installed there once (`npm ci` in the node image the repo's Makefile or Dockerfile
+names, the one step with a network); then that image runs the one file with `--network none` (`npx
+vitest run <file>`). What only a browser shows (script run from a URL, storage or a message) is a
+probe: the built site (the bundler's output, or the directory the repo publishes) served by `python3
+-m http.server` INSIDE the `browser-smoke` image the luxarch pin names (`luxarch --playbook
+browser-smoke`), with `--network none`, and a Playwright script in that container opening it at
+127.0.0.1. What the server answers (headers, redirects, dotfiles) is a probe of the production image
+on an `--internal` network. Read each `make test-one` in this prompt as these.
+
 TARGET: your requests reach only this work's throwaway stack, never a real host. Address it by
 container name or 127.0.0.1, and send the real host name only as a header (`curl -H 'Host: <name>'`,
 playwright `extra_http_headers`). A script that needs the real name in its URL (a cookie domain, TLS)
@@ -216,6 +236,18 @@ so a script's mistake lands on every session there. Every script you run:
 - has no `pytest.skip` and no bare `noqa`: a test that cannot run fails;
 - holds a bare red and a bare green control, and the report shows both results.
 A round in which nothing executed is INCONCLUSIVE, with what stopped it, never "no breaks".
+
+ON A RENTED MACHINE (the author deletes this block when no round is open): every docker command, probe
+script and test run goes there, none on this machine. Put `python3 <runner> --in <scratch dir>` before
+the command and write its paths as they are here: `python3 <runner> --in <scratch dir> docker run --rm
+--network none -v <scratch dir>:/s -v <worktree>:/w:ro -w /s <image> sh /s/<script>`. <scratch dir>
+goes there before each command and what the command wrote there comes back after it; <worktree> stands
+there as it was when the round opened. The throwaway stack is started and probed the same way, and
+your test file is `python3 <runner> --in <scratch dir> make test-one
+FILES=tests/test_adversarial_<topic>.py`, which sends the checkout as it is now. An image only this
+machine has goes with `--image <image>` before `--in`. The exit is the command's own. One that ends
+with `remote-run: not run there` and exit 75 has no result: it is INCONCLUSIVE with that reason, and
+you never run it on this machine instead.
 
 CONSTRAINTS: read-only on the repo except files under <scratch dir>, and one test file of your own
 in the repo's tests/ (`tests/test_adversarial_<topic>.py`, run with `make test-one
@@ -248,7 +280,7 @@ In a re-attack round (step 4), add to the prompt: `ALREADY FOUND AND FIXED (do n
 
 ## 4. Attack the fixes: a fresh attacker each round, until a round is clean
 
-The fixes are new code, and nobody has attacked them. When round 1 confirmed anything, spawn a **new** attacker (a new agent, never the round-1 one continued) on the change as it now stands, with the earlier findings listed as already fixed (step 2). Act on its report as in step 3. **Repeat until a round confirms nothing**: a round that finds nothing ends the loop. Only findings above the scale bar count. **Round 3 is the last round.** Fix what round 3 confirms, in one pass with its tests, and land: no round 4, and no design question to the owner. A loop that keeps finding new shapes in what a change credits is reading custom code (ADR-008, `docs/adrs/008-canonical-or-red.md`): narrow it to the fleet's form in that pass. The owner is asked only an ask-class decision (scope, money, a delete), never how complex the fix is. **When the change clears a guard red, the simpler design is the guard's prescribed form**: the rule's fix text or its playbook's remedy, applied word for word. Where that form does not fit, the answer is a `/escalate` (`Kind: remedy-fails`), not a question. Never a new design of your own, and never a new dependency added to defend one.
+The fixes are new code, and nobody has attacked them. When round 1 confirmed anything, spawn a **new** attacker (a new agent, never the round-1 one continued) on the change as it now stands, with the earlier findings listed as already fixed (step 2). Act on its report as in step 3. **Repeat until a round confirms nothing**: a round that finds nothing ends the loop. Only findings above the scale bar count. **After round 3, judge whether another round would help.** Fix what round 3 confirms first, with its tests. Then ask yourself one thing: is a fresh attacker likely to find something that matters in what is there now? It is when round 3 still confirmed a finding that matters (what a visitor chose, sign-in, another tenant's data, money, secrets, lost data), or when its fix is new logic nobody has attacked. It is not when the findings have shrunk to small ones and the fixes are plain. **When it would help, ask the owner by launching it:** the launch's prompt carries a line `Why another round: <what the last round found, what this one looks at, and what a round cost in tokens and minutes>`. The `adversarial-round-gate` hook shows the owner that line, and their yes starts the round. The change waits for that answer, and other work goes on. **When it would not, land**, and say in one line why. Judge again after each round. A round is never called the last one, not in a brief, a report or a comment, and a count is never a reason to hurry a fix or to leave one unattacked. A loop that keeps finding new shapes in what a change credits is reading custom code (ADR-008, `docs/adrs/008-canonical-or-red.md`): narrow it to the fleet's form first, and judge the round on that. The owner is never asked how complex a fix is. **When the change clears a guard red, the simpler design is the guard's prescribed form**: the rule's fix text or its playbook's remedy, applied word for word. Where that form does not fit, the answer is a `/escalate` (`Kind: remedy-fails`), not a question. Never a new design of your own, and never a new dependency added to defend one.
 
 **Nothing confirmed is left.** Every confirmed finding is fixed, with its test, before the change lands. None ships as a stated limit, a follow-up issue or a line in a close summary (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Work what you find; never defer it").
 
@@ -258,4 +290,4 @@ The fixes are new code, and nobody has attacked them. When round 1 confirmed any
 
 ## 5. Evidence
 
-Per round: the CONFIRMED, INCONCLUSIVE, UNREPRODUCED and NOT REACHED counts. Each confirmed finding's test name with its fail-then-pass lines, each UNREPRODUCED suspicion's re-probe and its outcome, how the loop ended (a clean round, or the simpler design the owner approved after round 3, with its own rounds), and any escalation filed or owner question asked, by key. `/wrap-up` quotes this.
+Per round, one line: the attacker's model and effort, its tokens and minutes (the Agent result states both), where its containers ran (the rented machine, or here and why), and the CONFIRMED, INCONCLUSIVE, UNREPRODUCED and NOT REACHED counts. Each confirmed finding's test name with its fail-then-pass lines, each UNREPRODUCED suspicion's re-probe and its outcome, how the loop ended (a clean round, or your judgement after round 3 that another would not help, with its reason, or the rounds the owner agreed to), and any escalation filed or owner question asked, by key. `/wrap-up` quotes this.

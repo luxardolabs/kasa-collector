@@ -203,6 +203,15 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree.py\""
           }
         ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_update_issue|mcp__luxpm__luxpm_update_release|mcp__luxpm__luxpm_create_release",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-scope.py\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -332,6 +341,14 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-after-compact.py\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-board.py\""
           }
         ]
       }

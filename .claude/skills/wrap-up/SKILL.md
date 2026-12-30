@@ -1,11 +1,48 @@
 ---
 name: wrap-up
-description: Close out a piece of work the fleet way before calling it done — tests written and run for what changed, every red in touched files fixed, docs updated (stale advice removed), make land-gate green, committed in the issue's worktree, LuxPM fully closed out (issues, checklists, activities, commit links, sync receipt), then landed on the base branch, the worktree removed, and pushed as the repo declares. Every step reports evidence, not a tick.
+description: Typed by the owner, a checkpoint before a compact - save where every unit in hand is, stop nothing, carry on (`/wrap-up stop` ends the session). Called by an agent, close out a piece of work the fleet way before calling it done — tests written and run for what changed, every red in touched files fixed, docs updated (stale advice removed), make land-gate green, committed in the issue's worktree, LuxPM fully closed out (issues, checklists, activities, commit links, sync receipt), then landed on the base branch, the worktree removed, and pushed as the repo declares. Every step reports evidence, not a tick.
 ---
 
-<!-- luxarch:wrap-up-skill asset v36 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit wrap-up-skill`. -->
+<!-- luxarch:wrap-up-skill asset v38 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit wrap-up-skill`. -->
 
 # Wrap up
+
+## First: which of the three is this?
+
+Who called it decides what it does. The owner's words after the command always win.
+
+- **The owner typed `/wrap-up`: a checkpoint.** The work goes on. Save where every unit is, close out what is already finished, report. Agents, landings, gates and background jobs keep running: stop none, drop none. Run no gate, suite or attack only because the owner typed this: say what has passed and what has not run yet. Do "The checkpoint" below. `/wrap-up checkpoint`, which the fleet's hooks ask an agent to run, is the same.
+- **The owner typed `/wrap-up stop`, or says they are headed home or done for the day: the end of the session.** Land what is ready, write the pick-up note for the rest, leave nothing of yours running, report, stop. Do "The stop" below.
+- **You called it yourself (the Skill tool, `wrap-up`, with no words or the unit's issue key) to close out your own finished job: the close-out.** Do steps 1 to 8 for that one unit, none skipped. It ends in the report and a stop, and it stops only that unit's own leftovers, never another unit, agent or job.
+
+A command the owner typed arrives as a message holding `<command-name>/wrap-up</command-name>`, with their words in `<command-args>`. Your own arrives as the result of your Skill call. When you cannot tell, it is a checkpoint: stop nothing.
+
+## The checkpoint
+
+The owner's loop, often half way through the work, is `/wrap-up`, `/compact`, `/fleet-start continue`. The next context knows only what this step wrote down.
+
+1. **List what is in hand:** every unit, lane and subagent, the land queue, each gate and background job (`python3 .claude/hooks/worktree.py list`, `python3 .claude/hooks/background-shells.py --own`). Only look.
+
+1. **Close out what is finished.** A unit whose steps 2 to 5 have all passed on its code as it is now: call the skill yourself in its worktree (the third case), for its steps 6 and 7, then come back here. A check that passed on this code is not run again. A unit with a step left is unfinished: it is not forced to land, it gets a note.
+
+1. **Write the pick-up note for every unit still in hand. Never skip this step: the compact loses everything else.** One `luxpm_log_activity` (`kind="progress_note"`) on the unit's issue, its title exactly `PICK UP HERE: <issue key>`, its content:
+
+   - **Done:** the commits, the branch, the worktree's path, what is uncommitted, and each check that passed, with its commit.
+   - **Running now:** each agent (what it does, its files), land queue, gate and background job, with where its output is; or "nothing".
+   - **Left, in order:** the steps, and the checks not run yet.
+   - **First next step:** one action, exact enough to start on without asking or searching.
+
+   With lanes or subagents, each lane's issue gets its own note, and the lead's issue gets one that also holds the mandate, the queue in order, and one line per lane (`<lane>: done; running; left; first next step`). A unit with no issue of its own goes in the note on the issue your mandate names. The newest note on an issue is the one that counts. A decision, owner ruling, finding or failure that lives only in this conversation goes on its issue now too. If LuxPM does not answer, put the note's text in the compact line and say so.
+
+1. **Report, these four parts and nothing else:** what is done; what is still running; what waits on the owner; the compact line (step 8's form), last. Then one line under it: `then: /fleet-start continue` while any work is in hand. If nothing changed since your last checkpoint, the report is one line saying so and the compact line.
+
+1. **Carry on** with the work you already have, from the first next step. A `/compact` the owner types waits for your turn to end, so run long work in the background and end the turn on it, never on a question about whether to go on. When you get past a note's first next step, write a new note.
+
+## The stop
+
+Do the checkpoint's first three steps, with these differences. A landing or gate already running that finishes a unit is waited for, and that unit is landed. Each agent or job you started that would not finish a unit is stopped once its work is committed and its note is written. Stop nothing you did not start. Then report as the checkpoint does, with nothing under "still running", and stop.
+
+## The close-out, steps 1 to 8
 
 The runnable close-out for any piece of work in this repo. Emitted from luxarch (`luxarch --emit wrap-up-skill`) so every repo runs the same one; do not hand-edit it, re-emit to update. The standard behind each step is `luxarch --doc FLEET-AGENT-CONDUCT-STANDARD` (the honesty gate, "End of session"); this is the steps.
 
@@ -58,8 +95,8 @@ A red can also be moved instead of fixed: the code goes to another layer, helper
 ## 5. The gate, committed in the issue's worktree
 
 - You are in the issue's worktree (`<repo parent>/.worktrees/<repo>/<ISSUE-KEY>`, or `.claude/worktrees/<ISSUE-KEY>` for one made before worktrees moved beside the repository; `luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Concurrent agents: one worktree per issue"). If the work was done in the main checkout, that is the failure the standard exists to stop: say so in the report.
-- **Run this skill on the finished code.** `worktree.py ready` and `land` refuse a branch whose code changed after this skill was last invoked in its worktree; a hook records the call itself, whoever makes it. When a step above made you change code or a test, invoke it once more (the Skill tool, `wrap-up`) before step 7 and recheck steps 2 to 5 for that change. Documentation, a status file, the LuxPM receipt and a release action need no new run. A pin this branch moves needs `/pin-bump` run for it the same way.
-- Commit first, then `make land-gate` green, run in the worktree: the close-out gate in every repo, queue or not. A gate on uncommitted files is not recorded, and `ready` and `land` refuse a branch with no recorded gate on its code. It is `make check` with only the legs the change can reach: it reads the paths the branch changes against its merge base, skips a leg only by the fixed table in the check gate (check-gate v13: a change that is all documentation skips mypy and audit; the test leg runs the tests the change can reach), runs every leg when it cannot tell, and prints which legs it skipped and why. The whole `make check` is the release's and the deploy's, never the close-out's. A red you could not fix stays red with an open escalation (`/escalate`), never deferred or silenced.
+- **Run this skill on the finished code.** `worktree.py ready` and `land` refuse a branch whose code changed after this skill was last invoked in its worktree; a hook records your Skill call itself. It records a call with no words, or with words that name the unit (its issue key or branch) and hold neither `checkpoint` nor `stop`. Any other, and one the owner typed, closes out no unit and is not recorded. When a step above made you change code or a test, invoke it once more (the Skill tool, `wrap-up`) before step 7 and recheck steps 2 to 5 for that change. Documentation, a status file, the LuxPM receipt and a release action need no new run. A pin this branch moves needs `/pin-bump` run for it the same way.
+- Commit first, then `make land-gate` green, run in the worktree: the close-out gate in every repo, queue or not. A gate on uncommitted files is not recorded, and `ready` and `land` refuse a branch with no recorded gate on its code. It is `make check` with only the legs the change can reach: it reads the paths the branch changes against its merge base, skips a leg only by the fixed table in the check gate (a change that is all documentation skips mypy and audit; the test leg runs the tests the change can reach), runs every leg when it cannot tell, and prints which legs it skipped and why. The whole `make check` is the release's and the deploy's, never the close-out's. A red you could not fix stays red with an open escalation (`/escalate`), never deferred or silenced.
 - **In a repo whose `.luxarch.toml` declares `[agents] land = "queue"`**, work in the quick checks (`luxarch --path <file>` for each file you touched, the touched tests) and run `make land-gate` once, at the end: a branch queued on a red it could have seen costs every branch in the batch a pass. Do not run `make status`: the queue writes the status files. `worktree.py ready` reads the gate's record and runs only what it did not settle: the repo's `land-check` on the files the branch changes when `arch` was red, and parity, lint and mypy where they were red or a rebase brought new commits. After that rebase `ready` takes the gate as it stands unless the base brought something your branch can meet, and then it says which file: run the gate again only when it asks.
 - Commit as `luxardolabs` via the global git config (never `git -c user.email=…`), no AI attribution.
 
@@ -94,7 +131,7 @@ A red can also be moved instead of fixed: the code goes to another layer, helper
 
 The report opens with the objective's outcome, one word of three (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Mandate and completion"): **delivered** (verified by the steps above, recorded in LuxPM), **blocked** (the blocker, by key), or **decision needed** (the one decision, asked in the ask-class form or escalated, by key).
 
-Three parts, in this order:
+Four parts, in this order:
 
 1. **What this session worked on**, in a short paragraph or a few bullets of plain sentences for someone who was not watching:
 
@@ -107,14 +144,16 @@ Three parts, in this order:
 
 1. **The evidence:** what shipped (with the evidence above), and what waits on the owner or an escalation, by key.
 
-1. **The compact line**, last, for the owner to paste if they choose to compact. It is an offer, never a prompt: agents never ask for a compact (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Compaction"). One line, built from this session's real state:
+1. **The release:** the repo's current release in LuxPM, its done count before and after this work, and the next item for your role. Work this session did outside it is named, with why it came first.
+
+1. **The compact line**, last, for the owner to paste if they choose to compact. It is an offer, never a prompt: agents never ask for a compact (`luxarch --doc FLEET-AGENT-CONDUCT-STANDARD`, "Compaction"). It is one line, built from this session's real state, and while work is in hand it is followed by `/fleet-start continue`:
 
    ```
-   /compact Keep: mandate: <objective KEY | queue: <what>>; <outcome: delivered | blocked on <key> | decision needed: <key>>; owner decisions open: <keys>; running: <agents or background jobs, or none>; main at <sha> <clean|dirty>, <release state>; unresolved: <failures, by key, or none>. Drop: raw tool/LuxPM output, landed-fix details, resolved errors, file contents and anything retrievable from LuxPM or the repo.
+   /compact Keep: mandate: <objective KEY | queue: <what>>; <outcome: delivered | blocked on <key> | decision needed: <key>>; owner decisions open: <keys>; pick up: <keys holding a PICK UP HERE note, or none>; running: <agents or background jobs, or none>; main at <sha> <clean|dirty>, <release state>; unresolved: <failures, by key, or none>. Drop: raw tool/LuxPM output, landed-fix details, resolved errors, file contents and anything retrievable from LuxPM or the repo.
    ```
 
    Every Keep entry is a pointer to something already persisted: an issue key, a commit sha or a file path. A decision, finding or failure that you cannot name that way lives only in the conversation, and the compact loses it: fix it, or log it on the issue you are working first (step 6), then name that key. The line must start with `/compact` at the very start of the prompt, or Claude Code sends it as a message instead of running it. Only under a queue mandate does it name the queue's next key (`next <key> in <the queue>`).
 
 When this repo's orchestrator session gave you the work, send it the outcome and the evidence (`SendMessage`), and take the next objective from it without asking the owner to confirm.
 
-Then stop. Start no other work: a new objective comes from the owner, or from the orchestrator for them.
+Inside a checkpoint or a `/wrap-up stop`, go back to it. Under a queue mandate, take the queue's next item. Otherwise the objective has ended, and the session with it. Then stop. Start no other work: a new objective comes from the owner, or from the orchestrator for them.
