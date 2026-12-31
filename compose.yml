@@ -96,6 +96,9 @@ x-grafana: &grafana
     GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
     GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
     GF_USERS_ALLOW_SIGN_UP: "false"
+    # With internet access Grafana downloads extra apps and updates its plugins at every start.
+    # Off, it runs exactly what the pinned image holds; the InfluxDB data source is in it.
+    GF_PLUGINS_PREINSTALL_DISABLED: "true"
     INFLUX_BUCKET: ${INFLUX_BUCKET}
     # Grafana signs in to InfluxDB as the read-only v1 user `grafana`, never with the
     # operator token: its datasource proxy lends the credentials to every Grafana user.

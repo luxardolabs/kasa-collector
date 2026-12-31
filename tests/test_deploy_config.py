@@ -136,6 +136,14 @@ def test_every_stack_runs_one_exact_influxdb_and_grafana_version() -> None:
         assert re.fullmatch(r"\d+\.\d+\.\d+", tags[0]), (image, tags)
 
 
+def test_grafana_runs_only_what_its_pinned_image_holds() -> None:
+    """With internet access Grafana downloads apps and updates plugins at every start, so
+    the image's exact version would not say what runs."""
+    grafana_env = COMPOSE.split("x-grafana: &grafana")[1].split("\nservices:")[0]
+    assert 'GF_PLUGINS_PREINSTALL_DISABLED: "true"' in grafana_env
+    assert "GF_PLUGINS_PREINSTALL_DISABLED" not in COMPOSE.split("\nservices:")[1]
+
+
 def test_grafana_never_holds_the_influxdb_admin_token() -> None:
     """Grafana's datasource proxy forwards any path with the datasource's credentials, so
     every Grafana user (Viewers too) can use them. They must be read-only: the v1 user

@@ -192,36 +192,71 @@ A stack started fresh creates the user itself; if InfluxDB's log shows `init-dbr
 
 ### Upgrading the bundled InfluxDB and Grafana
 
-The bundled stacks run InfluxDB 2.10 and Grafana 13. On its first start over the data of an InfluxDB before 2.9, InfluxDB migrates its metadata and replaces its stored API tokens with hashes. Your token, history, dashboards and passwords keep working, but the change is one-way: InfluxDB 2.7 refuses to start on migrated data. So copy the volumes before you upgrade.
+The bundled stacks run InfluxDB 2.10 and Grafana 13. On its first start over the data of an InfluxDB before 2.9, InfluxDB migrates its metadata and stores its API tokens as hashes. Your token, history, dashboards and passwords keep working, but InfluxDB 2.7 refuses to start on migrated data. So copy the volumes before you upgrade: the copies are the way back.
+
+The demo holds only fake readings: `make demo-clean && make demo-up` starts it fresh. An InfluxDB or Grafana of your own is not touched by any of this.
 
 1. Stop the local stack from your current checkout: `make local-down`. It keeps the volumes.
 
-1. Copy each volume:
+1. Copy the volumes. `project` is the part of the names before `_kasa_local_` in `docker volume ls`: `kasa-collector`, unless your env file sets `COMPOSE_PROJECT_NAME`. Go on only when this prints `backup complete`:
 
    ```bash
-   for v in influxdb_data influxdb_config grafana_data; do
-     docker volume create "kasa-backup-$v"
-     docker run --rm -v "kasa-collector_kasa_local_$v:/from:ro" -v "kasa-backup-$v:/to" \
-       alpine cp -a /from/. /to/
-   done
+   (
+     set -eu
+     project=kasa-collector
+     docker volume inspect "${project}_kasa_local_influxdb_data" \
+       "${project}_kasa_local_influxdb_config" "${project}_kasa_local_grafana_data" >/dev/null
+     if docker volume inspect kasa-backup-influxdb_data >/dev/null 2>&1; then
+       echo "kasa-backup-influxdb_data already exists: delete the old copies first" >&2
+       exit 1
+     fi
+     for v in influxdb_config grafana_data influxdb_data; do
+       docker volume create "kasa-backup-$v" >/dev/null
+       docker run --rm -v "${project}_kasa_local_$v:/from:ro" -v "kasa-backup-$v:/to" \
+         alpine cp -a /from/. /to/
+     done
+     docker run --rm -v kasa-backup-influxdb_data:/from:ro alpine test -s /from/influxd.bolt
+     echo "backup complete"
+   )
    ```
+
+   If it stops early, nothing of yours has changed. Fix what it names, delete any copies it made (`docker volume ls | grep kasa-backup`) and run it again.
 
 1. Update the checkout and start it: `git pull && make local-up`. The collector starts writing again once InfluxDB is ready.
 
-1. Open a dashboard and check that both old and new readings show. Then delete the copies: `docker volume rm kasa-backup-influxdb_data kasa-backup-influxdb_config kasa-backup-grafana_data`.
+1. Open a dashboard and check that both old and new readings show.
 
-To go back, stop the stack, check out the release you came from, put the copies back and start it. Readings stored since the upgrade are lost:
+1. Once you are sure you will not go back, delete the copies. After this there is no way back:
+
+   ```bash
+   docker volume rm kasa-backup-influxdb_data kasa-backup-influxdb_config kasa-backup-grafana_data
+   ```
+
+   InfluxDB also keeps its own copy of the metadata from before the upgrade, with your API tokens still readable in it. Delete that too:
+
+   ```bash
+   docker exec kasa_local_influxdb sh -c 'rm -f /var/lib/influxdb2/influxd.bolt.pre-v*-upgrade.backup'
+   ```
+
+To go back while you still have the copies, stop the stack (`make local-down`), check out the release you came from, and put the copies back with the same `project`. When it prints `restore complete`, run `make local-up`. Readings stored since the upgrade are lost:
 
 ```bash
-for v in influxdb_data influxdb_config grafana_data; do
-  docker run --rm -v "kasa-backup-$v:/from:ro" -v "kasa-collector_kasa_local_$v:/to" \
-    alpine sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
-done
+(
+  set -eu
+  project=kasa-collector
+  docker volume inspect kasa-backup-influxdb_data kasa-backup-influxdb_config kasa-backup-grafana_data \
+    "${project}_kasa_local_influxdb_data" "${project}_kasa_local_influxdb_config" \
+    "${project}_kasa_local_grafana_data" >/dev/null
+  docker run --rm -v kasa-backup-influxdb_data:/from:ro alpine test -s /from/influxd.bolt
+  for v in influxdb_data influxdb_config grafana_data; do
+    docker run --rm -v "kasa-backup-$v:/from:ro" -v "${project}_kasa_local_$v:/to" \
+      alpine sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
+  done
+  echo "restore complete"
+)
 ```
 
-The volume names assume the default compose project, `kasa-collector`; if your env file sets `COMPOSE_PROJECT_NAME`, use that prefix instead. The demo holds only fake readings, so `make demo-clean && make demo-up` starts it fresh. An InfluxDB or Grafana of your own is not touched by any of this.
-
-If you use the InfluxDB API token anywhere else, keep your own copy of it: once hashed, InfluxDB cannot show it to you again.
+If you use the InfluxDB API token anywhere else, keep your own copy of it: InfluxDB cannot show a hashed token again.
 
 ### `influx` CLI inside the bundled InfluxDB asks for an org or token
 
