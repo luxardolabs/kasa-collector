@@ -7,6 +7,7 @@ Driven through the real python-kasa client over KLAP v2 against harness/fake_sma
 """
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from kasa import Device, Module
@@ -59,7 +60,7 @@ async def _disable_outlet_3(fake, monkeypatch, strip):
     monkeypatch.setattr(fake, "outlet_methods", failing)
     energy = strip.children[2].modules[Module.Energy]
     for _ in range(10):
-        energy._last_update_time = 1.0  # the backoff has elapsed
+        energy._last_update_time = None  # the backoff has elapsed
         await strip.update()
     assert energy.disabled
     monkeypatch.setattr(fake, "outlet_methods", real)  # the outlet recovers
@@ -120,6 +121,20 @@ async def _settle(poller):
     tasks = list(poller._clients().tasks.values())
     if tasks:
         await asyncio.gather(*tasks)
+
+
+async def test_the_outlet_is_disabled_on_a_machine_that_just_booted(fake, monkeypatch):
+    """python-kasa spaces its retries by the monotonic clock, which starts near zero at boot
+    and stays below its longest retry gap (270 s) for minutes on a new machine."""
+    server, strip = await _connect(fake)
+    try:
+        booted = SimpleNamespace(monotonic=lambda: 60.0)
+        for module in ("smartdevice", "smartchilddevice"):
+            monkeypatch.setattr(f"kasa.smart.{module}.time", booted)
+        await _disable_outlet_3(fake, monkeypatch, strip)
+    finally:
+        await strip.disconnect()
+        server.close()
 
 
 async def test_a_disabled_outlet_reconnects_the_strip_in_place(fake, monkeypatch):

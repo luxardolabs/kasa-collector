@@ -234,7 +234,7 @@ async def test_an_outlet_that_stays_broken_does_not_reconnect_in_a_loop(
             cur = manager.devices[IP]
             e = cur.children[2].modules.get(Module.Energy) if cur.children else None
             if e is not None:
-                e._last_update_time = 1.0
+                e._last_update_time = None
             await cur.update()
             await _cycle(poller, reg, (poller.process_smart_strip_data, 15))
             t = poller._clients().tasks.get(IP)

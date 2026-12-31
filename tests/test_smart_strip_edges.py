@@ -266,7 +266,7 @@ async def test_an_outlet_python_kasa_gave_up_on_costs_only_that_outlet(
         monkeypatch.setattr(fake, "outlet_methods", failing)
         energy = strip.children[2].modules[Module.Energy]
         for _ in range(10):
-            energy._last_update_time = 1.0  # the backoff has elapsed
+            energy._last_update_time = None  # the backoff has elapsed
             await strip.update()
         assert energy.disabled
         monkeypatch.setattr(fake, "outlet_methods", real)  # outlet 3 recovered
