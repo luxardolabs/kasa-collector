@@ -1,8 +1,7 @@
 """Utility functions and helpers for the Kasa Collector application.
 
 This module provides shared utilities used throughout the application,
-including retry logic, device information helpers, and modern Python 3.13
-patterns for improved error handling and type safety.
+including retry logic, device information helpers and type aliases.
 
 Key components:
     - async_retry: Decorator for automatic retry with exponential backoff
@@ -28,7 +27,7 @@ from kasa.iot import IotStrip
 from app.collector.dns_cache import get_hostname_cached
 from app.core.config import Config
 
-# Modern Python 3.13 type hints
+# The retry decorator keeps the wrapped function's signature
 P = ParamSpec("P")
 T = TypeVar("T")
 
@@ -325,7 +324,7 @@ def format_device_info(device: Device, ip: str, hostname: str | None = None) -> 
     return f"{device_name} (IP: {ip})"
 
 
-# Type aliases for improved code clarity (Python 3.12+ syntax)
+# Type aliases for improved code clarity
 type DeviceMap = dict[str, Any]  # Mapping of IP addresses to device objects
 type IPAddress = str  # String representation of IP address
 type DeviceName = str  # Human-readable device name

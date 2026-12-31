@@ -235,28 +235,6 @@ Images: the NAME declares provenance (`repo.image_name_declares_provenance`) and
 - **Underscores** are required for Python imports and module names
 - This follows Python PEP8 and industry best practices
 
-## Recent Changes (2025.7.0 baseline)
-
-### Fixed Issues
-
-- ✅ InfluxDB connection leaks - proper cleanup on shutdown
-- ✅ Transport connection leaks - comprehensive cleanup with timeout
-- ✅ Blocking DNS operations - replaced with async operations
-- ✅ Task management - proper tracking and cancellation
-- ✅ Broad exception handling - specific exception types
-- ✅ Manual devices on different subnets - uses discover_single for cross-subnet support
-- ✅ Type safety issues - all code passes mypy and pyright strict checking
-
-### New Features
-
-- 🚀 Docker health check without web server
-- 🚀 DNS caching with configurable TTL
-- 🚀 6 configurable operational timeouts
-- 🚀 Modern Python 3.14 patterns (TaskGroup, exception groups)
-- 🚀 Comprehensive retry logic with exponential backoff
-- 🚀 Parallel device initialization for faster startup
-- 🚀 asyncio-native InfluxDB writes (aiohttp `InfluxDBClientAsync`; one awaited write per device, a strip's points together, plus one collector_stats point per cycle)
-
 ## Code Quality Standards
 
 The canonical ruff (lint + format) and mypy config is owned by **luxlint** (`.luxlint.toml`

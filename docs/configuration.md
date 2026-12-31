@@ -88,7 +88,7 @@ Credentials are masked in every log line, the startup configuration dump include
 | `LOG_LEVEL`                                 | `INFO`  | Root level, for every logger the three settings above do not name (e.g. `python-kasa` stays at `WARNING`).              |
 | `LOG_MODULE_LEVELS`                         | —       | JSON object of per-logger levels applied on top, e.g. `{"KasaAPI": "DEBUG"}`, to turn one logger up without a redeploy. |
 
-Each JSON line carries `timestamp`, `level`, `logger`, `message`, `service` (`kasa-collector`), `version`, the code location, and any `extra=` fields under `attributes`. `KASA_COLLECTOR_STRUCTURED_LOGS` is gone: JSON is always on once the collector starts. A warning about an invalid setting is raised while settings load, before logging is configured, so it prints as a plain line.
+Each JSON line carries `timestamp`, `level`, `logger`, `message`, `service` (`kasa-collector`), `version`, the code location, and any `extra=` fields under `attributes`. A warning about an invalid setting is raised while settings load, before logging is configured, so it prints as a plain line.
 
 The deployed and demo compose services cap each container's own log on the node: Docker's `json-file` driver, at most 5 files of 10 MB. The values are written in `compose.yml` (`x-logging`), not read from the env file: edit that block to use a host's own logging driver.
 
