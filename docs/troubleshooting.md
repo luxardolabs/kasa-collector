@@ -208,7 +208,9 @@ The demo holds only fake readings: `make demo-clean && make demo-up` starts it f
      docker volume inspect "${live}_influxdb_data" "${live}_influxdb_config" \
        "${live}_grafana_data" >/dev/null
      if docker volume inspect kasa-backup >/dev/null 2>&1; then
-       echo "kasa-backup already exists. If it was reported complete, it is your way back: keep it." >&2
+       echo "kasa-backup already exists, so nothing was copied." >&2
+       echo "If you upgraded after making it, it is your way back: keep it." >&2
+       echo "If you have gone back since, or it never completed: docker volume rm kasa-backup" >&2
        exit 1
      fi
      docker run --rm -v "${live}_influxdb_data:/from:ro" alpine sh -euc '
@@ -249,7 +251,7 @@ The demo holds only fake readings: `make demo-clean && make demo-up` starts it f
 
    Traces of a token from before the upgrade can stay in InfluxDB's database file until it reuses the space. If someone else may have read that volume, create a new token and delete the old one: deleting files does not revoke it.
 
-To go back while you still have the copy, stop the stack (`make local-down`), check out the release you came from, and put the copy back with the same `project`. When it prints `restore complete`, run `make local-up`. Readings stored since the upgrade are lost:
+To go back while you still have the copy, stop the stack (`make local-down`) and put the copy back with the same `project`. Readings stored since the copy was made are lost:
 
 ```bash
 (
@@ -273,7 +275,7 @@ To go back while you still have the copy, stop the stack (`make local-down`), ch
 )
 ```
 
-If it stops half way, run it again: the copy is only read.
+If it stops half way, run it again: the copy is only read. When it prints `restore complete`, check out the release you came from and run `make local-up`. Once a dashboard shows your data, delete the copy (`docker volume rm kasa-backup`), so that your next upgrade takes a fresh one.
 
 If you use the InfluxDB API token anywhere else, keep your own copy of it: InfluxDB cannot show a hashed token again.
 
@@ -289,18 +291,29 @@ The stack for your machine is `make local-up`, with containers `kasa_local_influ
 docker compose --env-file .env.dev --profile collector --profile bundled down
 ```
 
-To carry its history into the local stack, copy each volume once, before the first `make local-up`:
+To carry its history into the local stack, copy its volumes before the local stack has data of its own. `make local-clean` deletes what a local stack you already started has stored:
 
 ```bash
 (
   set -eu
-  docker volume inspect kasa-collector_kasa_influxdb_data kasa-collector_kasa_influxdb_config \
+  docker volume inspect kasa-collector_kasa_influxdb_data \
     kasa-collector_kasa_grafana_data >/dev/null
-  for v in influxdb_data influxdb_config grafana_data; do
-    docker volume create --label com.docker.compose.project=kasa-collector \
-      --label com.docker.compose.volume="kasa_local_$v" "kasa-collector_kasa_local_$v"
-    docker run --rm -v "kasa-collector_kasa_$v:/from:ro" -v "kasa-collector_kasa_local_$v:/to" \
-      alpine cp -a /from/. /to/
+  if docker volume inspect kasa-collector_kasa_local_influxdb_data >/dev/null 2>&1; then
+    docker run --rm -v kasa-collector_kasa_local_influxdb_data:/to:ro alpine sh -euc '
+      if [ -e /to/influxd.bolt ]; then
+        echo "the local stack already holds data, so nothing was copied." >&2
+        echo "To replace it, delete it first with: make local-clean" >&2
+        exit 1
+      fi'
+  fi
+  for v in influxdb_config grafana_data influxdb_data; do
+    # Stacks from 2026.10.0 or earlier have no influxdb_config volume, and need none.
+    if docker volume inspect "kasa-collector_kasa_$v" >/dev/null 2>&1; then
+      docker volume create --label com.docker.compose.project=kasa-collector \
+        --label com.docker.compose.volume="kasa_local_$v" "kasa-collector_kasa_local_$v"
+      docker run --rm -v "kasa-collector_kasa_$v:/from:ro" \
+        -v "kasa-collector_kasa_local_$v:/to" alpine cp -a /from/. /to/
+    fi
   done
   echo "history copied"
 )
