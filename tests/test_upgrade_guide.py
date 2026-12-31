@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[1]
 KINDS = ("influxdb_data", "influxdb_config", "grafana_data")
 
-FAKE_DOCKER = '''#!{python}
+FAKE_DOCKER = """#!{python}
 import os, subprocess, sys
 from pathlib import Path
 
@@ -43,7 +43,7 @@ if os.environ.get("FAIL_COPY_OF") and any(
 for target, path in mounts.items():
     args = [a.replace(target, path) for a in args]
 sys.exit(subprocess.run(args).returncode)
-'''
+"""
 
 
 def _guide_block(ending: str) -> str:
