@@ -7,8 +7,7 @@
   "summary": {
     "PASS": 33,
     "FAIL": 0,
-    "XFAIL": 0,
-    "INERT": 1
+    "XFAIL": 0
   },
   "vulnerable": [],
   "deferred": [],
@@ -20,13 +19,20 @@
   "warnings": [],
   "image": {
     "ref": "luxardolabs/kasa-collector:2026.12.4",
-    "inert": true,
-    "inert_reason": "luxardolabs/kasa-collector:2026.12.4: not in the registry, so nothing was released at this VERSION. A deploy that pins `:sha-\u2026` is not visible from the mount; name it in `[image] refs`",
+    "inert": false,
+    "inert_reason": "",
     "error": "",
-    "not_released": [
-      "luxardolabs/kasa-collector:2026.12.4"
+    "not_released": [],
+    "os": [
+      {
+        "image": "luxardolabs/kasa-collector:2026.12.4",
+        "declared": "luxardolabs/kasa-collector:{version}",
+        "title": "Kasa Collector",
+        "family": "debian",
+        "name": "13.8",
+        "eosl": false
+      }
     ],
-    "os": [],
     "vulnerable": [],
     "kernel_headers": [],
     "deferred": []
@@ -36,6 +42,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "ed2dfeab24773424290e1b11bafd8fafa508933a",
-  "generated_at": "2026-12-31T02:21:31Z"
+  "commit": "a512cd2ecc2aef0920180f334bbb5a943438f855",
+  "generated_at": "2026-12-31T02:36:13Z"
 }
