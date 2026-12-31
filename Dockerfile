@@ -13,7 +13,7 @@ FROM python:3.14-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    POETRY_VERSION=2.4.1 \
+    POETRY_VERSION=2.5.4 \
     POETRY_VIRTUALENVS_CREATE=false \
     POETRY_NO_INTERACTION=1 \
     VIRTUAL_ENV=/opt/venv \
@@ -119,7 +119,7 @@ CMD ["python3", "-m", "app.main"]
 # own local tag, with the source mounted read-only over /repo.
 FROM production AS test
 USER root
-ARG POETRY_VERSION=2.4.1
+ARG POETRY_VERSION=2.5.4
 RUN python -m ensurepip \
     && python -m pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 COPY pyproject.toml poetry.lock ./

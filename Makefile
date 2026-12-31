@@ -85,7 +85,7 @@ REPO_UID := $(shell stat -c %u . 2>/dev/null || echo 1000)
 REPO_GID := $(shell stat -c %g . 2>/dev/null || echo 1000)
 # Pin Poetry for the poetry-in-docker targets to match the Dockerfile's POETRY_VERSION
 # (overridable: `make poetry-lock POETRY_VERSION=x.y.z`). Keep in sync with the Dockerfile.
-POETRY_VERSION ?= 2.4.1
+POETRY_VERSION ?= 2.5.4
 POETRY_SPEC := poetry$(if $(POETRY_VERSION),==$(POETRY_VERSION),)
 # POETRY_VIRTUALENVS_IN_PROJECT=false is load-bearing, not hygiene. The repo is mounted at
 # /work, and Poetry silently ADOPTS an existing ./.venv when it finds one — so a stray local
