@@ -125,6 +125,17 @@ def test_each_grafana_reaches_its_own_stacks_influxdb() -> None:
     )
 
 
+def test_every_stack_runs_one_exact_influxdb_and_grafana_version() -> None:
+    """The suite and the end-to-end run prove the InfluxDB that ships only when their
+    throwaway InfluxDB is the same image. An exact version keeps a pull from moving a
+    volume to a release its data cannot go back from."""
+    for image, uses in (("influxdb", 3), ("grafana/grafana", 1)):
+        tags = re.findall(rf"^\s+image: {re.escape(image)}:(\S+)$", COMPOSE, re.M)
+        assert len(tags) == uses, (image, tags)
+        assert len(set(tags)) == 1, (image, tags)
+        assert re.fullmatch(r"\d+\.\d+\.\d+", tags[0]), (image, tags)
+
+
 def test_grafana_never_holds_the_influxdb_admin_token() -> None:
     """Grafana's datasource proxy forwards any path with the datasource's credentials, so
     every Grafana user (Viewers too) can use them. They must be read-only: the v1 user

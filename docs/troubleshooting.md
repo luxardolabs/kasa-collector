@@ -190,6 +190,39 @@ The bundled Grafana signs in to InfluxDB as a read-only user `grafana`, never wi
 
 A stack started fresh creates the user itself; if InfluxDB's log shows `init-dbrp: ERROR: could not create read-only user 'grafana'`, the password was outside 8 to 72 characters: fix it and run step 3.
 
+### Upgrading the bundled InfluxDB and Grafana
+
+The bundled stacks run InfluxDB 2.10 and Grafana 13. On its first start over the data of an InfluxDB before 2.9, InfluxDB migrates its metadata and replaces its stored API tokens with hashes. Your token, history, dashboards and passwords keep working, but the change is one-way: InfluxDB 2.7 refuses to start on migrated data. So copy the volumes before you upgrade.
+
+1. Stop the local stack from your current checkout: `make local-down`. It keeps the volumes.
+
+1. Copy each volume:
+
+   ```bash
+   for v in influxdb_data influxdb_config grafana_data; do
+     docker volume create "kasa-backup-$v"
+     docker run --rm -v "kasa-collector_kasa_local_$v:/from:ro" -v "kasa-backup-$v:/to" \
+       alpine cp -a /from/. /to/
+   done
+   ```
+
+1. Update the checkout and start it: `git pull && make local-up`. The collector starts writing again once InfluxDB is ready.
+
+1. Open a dashboard and check that both old and new readings show. Then delete the copies: `docker volume rm kasa-backup-influxdb_data kasa-backup-influxdb_config kasa-backup-grafana_data`.
+
+To go back, stop the stack, check out the release you came from, put the copies back and start it. Readings stored since the upgrade are lost:
+
+```bash
+for v in influxdb_data influxdb_config grafana_data; do
+  docker run --rm -v "kasa-backup-$v:/from:ro" -v "kasa-collector_kasa_local_$v:/to" \
+    alpine sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
+done
+```
+
+The volume names assume the default compose project, `kasa-collector`; if your env file sets `COMPOSE_PROJECT_NAME`, use that prefix instead. The demo holds only fake readings, so `make demo-clean && make demo-up` starts it fresh. An InfluxDB or Grafana of your own is not touched by any of this.
+
+If you use the InfluxDB API token anywhere else, keep your own copy of it: once hashed, InfluxDB cannot show it to you again.
+
 ### `influx` CLI inside the bundled InfluxDB asks for an org or token
 
 Since 2026.10.1 the bundled InfluxDB (`kasa_local_influxdb` in the local and demo stacks, `kasa_influxdb` in the dev stack) keeps `/etc/influxdb2` (the CLI's stored config) on its own named volume. On a stack that existed before, the first start mounts it empty: your data is untouched, but `docker exec kasa_local_influxdb influx …` no longer finds the token and org that setup stored. Pass them explicitly (`--org "$INFLUX_ORG" --token "$INFLUX_TOKEN"`), or recreate the CLI config once with `influx config create`.

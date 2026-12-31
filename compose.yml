@@ -68,7 +68,7 @@ x-logging: &logging
 # What the dev and demo InfluxDB + Grafana pairs share; each service adds its profile,
 # names, volumes and network. oom_score_adj -500: the stacks rank last for the OOM killer.
 x-influx: &influx
-  image: influxdb:2.7
+  image: influxdb:2.10.3
   oom_score_adj: -500
   logging: *logging
   environment:
@@ -89,7 +89,7 @@ x-influx: &influx
   restart: unless-stopped
 
 x-grafana: &grafana
-  image: grafana/grafana:11.3.0
+  image: grafana/grafana:13.4.1
   oom_score_adj: -500
   logging: *logging
   environment: &grafana-env
@@ -420,7 +420,7 @@ services:
     profiles: [e2e]
     oom_score_adj: 500
     logging: *logging
-    image: influxdb:2.7
+    image: influxdb:2.10.3
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: kasa
@@ -452,7 +452,7 @@ services:
     profiles: [test]
     oom_score_adj: 500
     logging: *logging
-    image: influxdb:2.7
+    image: influxdb:2.10.3
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: kasa
