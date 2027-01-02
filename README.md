@@ -4,8 +4,6 @@
 
 Kasa Collector is an async Python service that discovers TP-Link Kasa smart plugs and power strips on your network, polls their energy and system data, and writes it to InfluxDB for visualization in Grafana. It runs as a single Docker container, finds devices automatically, and ships with ready-made dashboards.
 
-See it in action: a live set of dashboards powered by this collector is [available to explore here](https://www.luxardolabs.com/).
-
 License: AGPL-3.0-only.
 
 ## Quick Start
